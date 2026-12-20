@@ -54,17 +54,17 @@ Solo detecta pagos hechos **con Apple Pay** (iPhone o reloj), no cuando pasás l
 
 1. **Atajos → + (nuevo atajo)**, nombralo **"Registrar gasto"** (ese nombre es el que le decís a Siri).
 2. Acciones:
-   1. **Dictar texto** (*Dictate Text*). Idioma: Español. Dejar de escuchar: "Después de una pausa".
-      - Si preferís escribir: usá **Solicitar entrada** (*Ask for Input*) de tipo texto.
+   1. **Solicitar entrada** (*Ask for Input*), tipo Texto, pregunta: "¿Qué gasto?". Con Siri te lo pregunta en voz y le respondés hablando; desde el atajo podés escribir o dictar con el micrófono del teclado.
+      - No uses **Dictar texto**: con Siri responde "tienes que continuar desde la app".
    2. **Obtener contenido de URL**
       - URL: `https://finanzas-web-hazel.vercel.app/api/v1/capture/text`
       - Método: **POST**
       - Encabezado: `X-Api-Key` = tu llave
-      - Cuerpo JSON: `text` (Texto) = el **Texto dictado**
+      - Cuerpo JSON: `text` (Texto) = la variable **Entrada proporcionada**
    3. **Obtener valor del diccionario**: clave `message`.
    4. **Mostrar notificación** con ese valor.
 3. **Doble toque atrás**: Ajustes → Accesibilidad → Tocar → **Toque atrás** (*Back Tap*) → Toque doble → elegí "Registrar gasto".
-4. **Siri**: decí "Oye Siri, registrar gasto" y luego el gasto.
+4. **Siri**: decí "Oye Siri, registrar gasto", te pregunta "¿Qué gasto?" y le decís el gasto.
 
 Ejemplos que entiende:
 
@@ -99,15 +99,15 @@ Es la misma cuenta del presupuesto (ingreso − gastos del presupuesto − ahorr
 
 1. Nuevo atajo llamado **"Mi tarjeta"**.
 2. Acciones:
-   1. **Dictar texto** (*Dictate Text*). Idioma: Español. Dejar de escuchar: "Después de una pausa".
+   1. **Solicitar entrada** (*Ask for Input*), tipo Texto, pregunta: "¿Qué tarjeta?" (no uses Dictar texto: no funciona con Siri).
    2. **Obtener contenido de URL**
       - URL: `https://finanzas-web-hazel.vercel.app/api/v1/capture/card`
       - Método: **POST**
       - Encabezado: `X-Api-Key` = tu llave
-      - Cuerpo JSON: `text` (Texto) = el **Texto dictado**
+      - Cuerpo JSON: `text` (Texto) = la variable **Entrada proporcionada**
    3. **Obtener valor del diccionario**: clave `message`.
    4. **Leer texto** (*Speak Text*).
-3. "Oye Siri, mi tarjeta" → decís una de estas:
+3. Siri solo reconoce el **nombre del atajo**, no frases con datos. Decí "Oye Siri, mi tarjeta", te pregunta "¿Qué tarjeta?" y respondés una de estas:
    - `cuánto me queda en la gold` → "Tu Visa BI Gold tiene Q3,190.17 disponibles de Q4,800.00. Llevás 34% usado y pagás el 1 de enero."
    - `cuotas de la gold` → cuánto debés en cuotas, cada plan con lo que falta, cuánto te toca pagar ahora y el disponible para cuotas.
    - `todas` (o cualquier cosa sin nombre de tarjeta) → el disponible de todas tus tarjetas. `cuotas` solo → las cuotas de todas.
