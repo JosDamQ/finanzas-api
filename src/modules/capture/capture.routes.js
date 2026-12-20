@@ -42,6 +42,13 @@ router.post(
     })
 );
 
+// Solo interpreta (no guarda): lo usa la pantalla "Agregar" para mostrar lo que entendió.
+router.post(
+    '/parse',
+    validateBody(textSchema),
+    asyncHandler(async (req, res) => send(res, 200, 'Esto entendí.', await service.parseText(req.user.id, req.body.text)))
+);
+
 router.post(
     '/apple-pay',
     validateBody(applePaySchema),

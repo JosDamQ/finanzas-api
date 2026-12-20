@@ -33,6 +33,19 @@ function confirmationText(movement, ctx) {
     return movement.status === 'review' ? `${text} (quedó por revisar en la app)` : text;
 }
 
+/** Solo interpreta la frase, sin guardar (para el "Entendí esto" del front). */
+exports.parseText = async (userId, text) => {
+    const { localDay } = require('../creditCards/cardMath');
+    const ctx = await loadContext(userId);
+    const parsed = parseExpense(text, ctx);
+    const d = localDay(parsed.date);
+    return {
+        ...parsed,
+        date: `${d.y}-${String(d.m + 1).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`,
+        card: parsed.card ? String(parsed.card) : null,
+    };
+};
+
 /** Lo dicho o escrito en el Atajo ("45 almuerzo con la gold"). */
 exports.captureText = async (userId, { text, source = 'voice' }) => {
     const ctx = await loadContext(userId);
