@@ -7,7 +7,8 @@
     "start": "node index.js",
     "dev": "nodemon index.js",
     "test": "node --test test/*.test.js",
-    "cron:daily": "node scripts/run-daily.js"
+    "cron:daily": "node scripts/run-daily.js",
+    "dev:local": "node scripts/dev-local.js"
   },
   "keywords": [],
   "author": "Damiangarcia",
