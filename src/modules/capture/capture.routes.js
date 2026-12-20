@@ -67,4 +67,19 @@ router.get(
     })
 );
 
+// Siri: "cuánto me queda en la gold" / "cuotas de la gold" (texto opcional).
+const cardSchema = {
+    type: 'object',
+    properties: { text: { type: 'string', maxLength: 200 } },
+    additionalProperties: false,
+};
+router.post(
+    '/card',
+    validateBody(cardSchema),
+    asyncHandler(async (req, res) => {
+        const result = await service.cardText(req.user.id, req.body.text || '');
+        send(res, 200, result.message, result);
+    })
+);
+
 module.exports = router;

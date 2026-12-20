@@ -299,4 +299,30 @@ test('flujo Fase 2 completo', async (t) => {
         const list = await agent.get(`/api/v1/movements?card=${card._id}`);
         assert.ok(list.body.data.items.some((m) => m.description === 'Tele'));
     });
+    await t.test('Siri: disponible y cuotas de una tarjeta por nombre', async () => {
+        const agent = request.agent(app);
+        await agent.post('/api/v1/users/register').send({ name: 'Siri', birthdate: '2004-01-01', phone: 55551212, email: 'siri@correo.com', password: 'clave-segura' });
+        const key = (await agent.post('/api/v1/api-keys').send({})).body.data.key;
+        const gold = (await agent.post('/api/v1/credit-cards').send({ name: 'Visa BI Gold', alias: 'gold', limitGTQ: 4800, cutoffDay: 6, paymentDay: 1 })).body.data;
+        await agent.post('/api/v1/credit-cards').send({ name: 'Cashback Gas', limitGTQ: 3000, cutoffDay: 10, paymentDay: 2 });
+        await agent.post(`/api/v1/credit-cards/${gold._id}/installments`).send({ description: 'licuadora', totalAmount: 1000, currency: 'GTQ', totalInstallments: 10 });
+
+        const ask = (text) => request(app).post('/api/v1/capture/card').set('X-Api-Key', key).send(text === undefined ? {} : { text });
+
+        let res = await ask('cuánto me queda en la gold');
+        assert.equal(res.status, 200, res.body.message);
+        assert.match(res.body.message, /^Tu Visa BI Gold tiene Q4,700\.00 disponibles de Q4,800\.00/);
+
+        res = await ask('cuotas de la gold');
+        assert.match(res.body.message, /^En cuotas de tu Visa BI Gold debés Q1,000\.00: licuadora, faltan Q1,000\.00 \(0 de 10\)\. Te toca pagar Q100\.00/);
+
+        res = await ask('cuánto me queda en la cashback');
+        assert.match(res.body.message, /^Tu Cashback Gas tiene Q3,000\.00/);
+
+        res = await ask();
+        assert.match(res.body.message, /^Disponible de tus tarjetas\. Visa BI Gold: Q4,700\.00\. Cashback Gas: Q3,000\.00\./);
+
+        res = await ask('cuánto me queda en la azul');
+        assert.match(res.body.message, /^No reconocí la tarjeta\. Tenés: Visa BI Gold, Cashback Gas\./);
+    });
 });

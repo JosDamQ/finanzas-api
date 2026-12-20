@@ -149,3 +149,64 @@ exports.remainingText = async (userId, now = new Date()) => {
     const message = `Para ${where} tenés ${formatMoney(toSpend, 'GTQ')} de pisto para gastar.${pendingText}`;
     return { message, summary: { toSpend, planned, savings: section.savings, pending: pending.length, pendingTotal, section: section.title } };
 };
+
+const dayText = (iso) => {
+    const [, m, d] = String(iso).split('-').map(Number);
+    return `${d} de ${MONTHS[m - 1]}`;
+};
+
+/**
+ * Siri: "¿cuánto me queda en la gold?" o "¿cuánto debo en cuotas de la gold?".
+ * Si dice "cuota(s)" responde las cuotas; si no, el disponible. Sin tarjeta: resumen de todas.
+ */
+exports.cardText = async (userId, text = '') => {
+    const creditCards = require('../creditCards/creditCards.service');
+    const InstallmentModel = require('../creditCards/models/installment.model');
+    const { installmentStatus } = require('../creditCards/cardMath');
+
+    const cards = await creditCards.getCards(userId);
+    if (!cards.length) return { message: 'No tenés tarjetas registradas. Agregalas en la app.', card: null };
+
+    const norm = normalize(text);
+    const wantsInstallments = /cuota/.test(norm);
+    const match = norm ? findCard(norm, cards) : null;
+    const card = match ? match.card : cards.length === 1 ? cards[0] : null;
+
+    if (!card) {
+        const STOP = new Set(['cuanto', 'cuanta', 'me', 'queda', 'quedan', 'tengo', 'debo', 'en', 'de', 'la', 'el', 'mi', 'mis', 'las', 'los', 'tarjeta', 'tarjetas', 'cuota', 'cuotas', 'disponible', 'hay', 'y', 'que', 'todas', 'todo']);
+        const leftover = norm.split(' ').filter((w) => w && !STOP.has(w));
+        if (leftover.length) {
+            return { message: `No reconocí la tarjeta. Tenés: ${cards.map((c) => c.name).join(', ')}.`, card: null };
+        }
+        const list = cards
+            .map((c) => (wantsInstallments ? `${c.name}: ${formatMoney(c.installmentsDebtGTQ, 'GTQ')} en cuotas` : `${c.name}: ${formatMoney(c.availableGTQ, 'GTQ')}`))
+            .join('. ');
+        return { message: `${wantsInstallments ? 'Cuotas' : 'Disponible'} de tus tarjetas. ${list}.`, card: null };
+    }
+
+    if (!wantsInstallments) {
+        const pct = Math.round((card.usageRatio || 0) * 100);
+        return {
+            message: `Tu ${card.name} tiene ${formatMoney(card.availableGTQ, 'GTQ')} disponibles de ${formatMoney(card.limitGTQ, 'GTQ')}. Llevás ${pct}% usado y pagás el ${dayText(card.nextPaymentDate)}.`,
+            card: { id: String(card._id), name: card.name, availableGTQ: card.availableGTQ, limitGTQ: card.limitGTQ, usageRatio: card.usageRatio, nextPaymentDate: card.nextPaymentDate },
+        };
+    }
+
+    const plans = (await InstallmentModel.find({ card: card._id }))
+        .map((i) => ({ plan: i, status: installmentStatus(i, card.cutoffDay) }))
+        .filter((p) => p.status.isActive);
+    if (!plans.length) {
+        return { message: `Tu ${card.name} no tiene cuotas activas. Disponible para cuotas: ${formatMoney(card.availableInstallmentsGTQ, 'GTQ')}.`, card: { id: String(card._id), name: card.name } };
+    }
+    const rate = card.exchangeRate || 8;
+    const toQ = (amount, currency) => (currency === 'USD' ? amount * rate : amount);
+    const dueNow = plans.reduce((a, p) => a + toQ(p.status.pending * (p.plan.amountPerInstallment || 0), p.plan.currency), 0);
+    const detail = plans
+        .map((p) => `${p.plan.description}, faltan ${formatMoney(p.status.remaining, p.plan.currency)} (${p.plan.paidInstallments || 0} de ${p.plan.totalInstallments})`)
+        .join('; ');
+    const due = dueNow > 0 ? ` Te toca pagar ${formatMoney(dueNow, 'GTQ')} de cuotas.` : ' Estás al día con las cuotas.';
+    return {
+        message: `En cuotas de tu ${card.name} debés ${formatMoney(card.installmentsDebtGTQ, 'GTQ')}: ${detail}.${due} Disponible para cuotas: ${formatMoney(card.availableInstallmentsGTQ, 'GTQ')}.`,
+        card: { id: String(card._id), name: card.name, installmentsDebtGTQ: card.installmentsDebtGTQ, availableInstallmentsGTQ: card.availableInstallmentsGTQ, dueNowGTQ: Math.round(dueNow * 100) / 100 },
+    };
+};
