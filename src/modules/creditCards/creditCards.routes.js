@@ -1,26 +1,35 @@
+'use strict';
+
 const express = require('express');
+const controller = require('./creditCards.controller');
+const schemas = require('./creditCards.schemas');
+const { requireAuth } = require('../../middleware/auth');
+const { validateBody } = require('../../middleware/validate');
+
 const router = express.Router();
-const creditCardController = require('./creditCards.controller');
-const { verifyToken } = require('../../middleware/loggedIn');
-const { validateBody } = require('../../middleware/AjvValidator/index');
-const schemaCreateCard = require('../../middleware/AjvValidator/CreditCard/createCard');
-const schemaAddTransaction = require('../../middleware/AjvValidator/CreditCard/addTransaction');
-const schemaAddInstallment = require('../../middleware/AjvValidator/CreditCard/addInstallment');
 
-router.post('/', verifyToken, validateBody(schemaCreateCard), creditCardController.createCard);
-router.get('/', verifyToken, creditCardController.getCards);
-router.get('/:id', verifyToken, creditCardController.getCardById);
-router.put('/:id', verifyToken, validateBody(schemaCreateCard), creditCardController.updateCard);
-router.delete('/:id', verifyToken, creditCardController.deleteCard);
+router.use(requireAuth);
 
-// Transactions
-router.post('/:id/transactions', verifyToken, validateBody(schemaAddTransaction), creditCardController.addTransaction);
-router.post('/transactions/:transactionId/pay', verifyToken, creditCardController.payTransaction);
-router.delete('/transactions/:transactionId', verifyToken, creditCardController.deleteTransaction);
+// Tarjetas
+router.post('/', validateBody(schemas.createCard), controller.createCard);
+router.get('/', controller.getCards);
+router.get('/:id', controller.getCardById);
+// PATCH y PUT hacen lo mismo: actualización parcial (PUT se deja por compatibilidad).
+router.patch('/:id', validateBody(schemas.updateCard), controller.updateCard);
+router.put('/:id', validateBody(schemas.updateCard), controller.updateCard);
+router.delete('/:id', controller.deleteCard);
 
-// Installments
-router.post('/:id/installments', verifyToken, validateBody(schemaAddInstallment), creditCardController.addInstallment);
-router.post('/installments/:installmentId/pay', verifyToken, creditCardController.payInstallment); // Mark one as paid
-router.delete('/installments/:installmentId', verifyToken, creditCardController.deleteInstallment);
+// Transacciones
+router.post('/:id/transactions', validateBody(schemas.addTransaction), controller.addTransaction);
+router.patch('/transactions/:transactionId', validateBody(schemas.updateTransaction), controller.updateTransaction);
+router.post('/transactions/:transactionId/pay', controller.payTransaction);
+router.delete('/transactions/:transactionId', controller.deleteTransaction);
+
+// Cuotas
+router.post('/:id/installments', validateBody(schemas.addInstallment), controller.addInstallment);
+router.patch('/installments/:installmentId', validateBody(schemas.updateInstallment), controller.updateInstallment);
+router.post('/installments/:installmentId/pay', controller.payInstallment);
+router.post('/installments/:installmentId/unpay', controller.unpayInstallment);
+router.delete('/installments/:installmentId', controller.deleteInstallment);
 
 module.exports = router;

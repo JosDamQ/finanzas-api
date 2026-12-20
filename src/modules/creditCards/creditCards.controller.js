@@ -1,128 +1,67 @@
-const creditCardService = require('./creditCards.service');
+'use strict';
 
-exports.createCard = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const result = await creditCardService.createCard(req.body, userId);
-        return res.status(result.status).json(result);
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal server error' });
-    }
-};
+const service = require('./creditCards.service');
+const { asyncHandler, send } = require('../../utils/http');
 
-exports.getCards = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const result = await creditCardService.getCards(userId);
-        return res.status(result.status).json(result);
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal server error' });
-    }
-};
+const uid = (req) => req.user.id;
 
-exports.getCardById = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const result = await creditCardService.getCardById(req.params.id, userId);
-        return res.status(result.status).json(result);
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal server error' });
-    }
-};
+// Tarjetas
+exports.createCard = asyncHandler(async (req, res) => {
+    send(res, 201, 'Tarjeta creada.', await service.createCard(req.body, uid(req)));
+});
+exports.getCards = asyncHandler(async (req, res) => {
+    send(res, 200, 'Tarjetas obtenidas.', await service.getCards(uid(req)));
+});
+exports.getCardById = asyncHandler(async (req, res) => {
+    send(res, 200, 'Tarjeta obtenida.', await service.getCardById(req.params.id, uid(req)));
+});
+exports.updateCard = asyncHandler(async (req, res) => {
+    send(res, 200, 'Tarjeta actualizada.', await service.updateCard(req.params.id, uid(req), req.body));
+});
+exports.deleteCard = asyncHandler(async (req, res) => {
+    await service.deleteCard(req.params.id, uid(req));
+    send(res, 200, 'Tarjeta eliminada.');
+});
 
-exports.updateCard = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const result = await creditCardService.updateCard(req.params.id, userId, req.body);
-        return res.status(result.status).json(result);
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal server error' });
-    }
-};
+// Transacciones
+exports.addTransaction = asyncHandler(async (req, res) => {
+    send(res, 201, 'Transacción agregada.', await service.addTransaction(req.params.id, uid(req), req.body));
+});
+exports.updateTransaction = asyncHandler(async (req, res) => {
+    send(
+        res,
+        200,
+        'Transacción actualizada.',
+        await service.updateTransaction(req.params.transactionId, uid(req), req.body)
+    );
+});
+exports.payTransaction = asyncHandler(async (req, res) => {
+    send(res, 200, 'Transacción marcada como pagada.', await service.payTransaction(req.params.transactionId, uid(req)));
+});
+exports.deleteTransaction = asyncHandler(async (req, res) => {
+    await service.deleteTransaction(req.params.transactionId, uid(req));
+    send(res, 200, 'Transacción eliminada.');
+});
 
-exports.deleteCard = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const result = await creditCardService.deleteCard(req.params.id, userId);
-        return res.status(result.status).json(result);
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal server error' });
-    }
-};
-
-exports.addTransaction = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const { id } = req.params;
-        const result = await creditCardService.addTransaction(id, userId, req.body);
-        return res.status(result.status).json(result);
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal server error' });
-    }
-};
-
-exports.payTransaction = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const { transactionId } = req.params;
-        const result = await creditCardService.payTransaction(transactionId, userId);
-        return res.status(result.status).json(result);
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal server error' });
-    }
-};
-
-exports.deleteTransaction = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const { transactionId } = req.params;
-        const result = await creditCardService.deleteTransaction(transactionId, userId);
-        return res.status(result.status).json(result);
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal server error' });
-    }
-};
-
-exports.addInstallment = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const { id } = req.params;
-        const result = await creditCardService.addInstallment(id, userId, req.body);
-        return res.status(result.status).json(result);
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal server error' });
-    }
-};
-
-exports.payInstallment = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const { installmentId } = req.params;
-        const result = await creditCardService.payInstallment(installmentId, userId);
-        return res.status(result.status).json(result);
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal server error' });
-    }
-};
-
-exports.deleteInstallment = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const { installmentId } = req.params;
-        const result = await creditCardService.deleteInstallment(installmentId, userId);
-        return res.status(result.status).json(result);
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal server error' });
-    }
-};
+// Cuotas
+exports.addInstallment = asyncHandler(async (req, res) => {
+    send(res, 201, 'Plan de cuotas agregado.', await service.addInstallment(req.params.id, uid(req), req.body));
+});
+exports.updateInstallment = asyncHandler(async (req, res) => {
+    send(
+        res,
+        200,
+        'Plan de cuotas actualizado.',
+        await service.updateInstallment(req.params.installmentId, uid(req), req.body)
+    );
+});
+exports.payInstallment = asyncHandler(async (req, res) => {
+    send(res, 200, 'Pago de cuota registrado.', await service.payInstallment(req.params.installmentId, uid(req)));
+});
+exports.unpayInstallment = asyncHandler(async (req, res) => {
+    send(res, 200, 'Se deshizo el último pago.', await service.unpayInstallment(req.params.installmentId, uid(req)));
+});
+exports.deleteInstallment = asyncHandler(async (req, res) => {
+    await service.deleteInstallment(req.params.installmentId, uid(req));
+    send(res, 200, 'Plan de cuotas eliminado.');
+});

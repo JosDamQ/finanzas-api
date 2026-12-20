@@ -33,6 +33,11 @@ const creditCardSchema = mongoose.Schema({
         type: Number, // Day of the month (1-31)
         required: true
     },
+    // Última alerta de límite enviada, para avisar una sola vez por ciclo.
+    limitAlert: {
+        cycle: { type: String, default: null },
+        level: { type: Number, default: 0 }
+    },
     createdAt: {
         type: Date,
         default: Date.now
@@ -45,7 +50,7 @@ const creditCardSchema = mongoose.Schema({
 
 // Virtual: Limit in USD based on current rate
 creditCardSchema.virtual('limitUSD').get(function() {
-    return this.limitGTQ / this.exchangeRate;
+    return this.exchangeRate ? this.limitGTQ / this.exchangeRate : null;
 });
 
 module.exports = mongoose.model('CreditCard', creditCardSchema);
