@@ -27,3 +27,20 @@ exports.deleteBudget = asyncHandler(async (req, res) => {
 exports.copyBudget = asyncHandler(async (req, res) => {
     send(res, 201, 'Presupuesto copiado.', await budgetService.copyBudget(req.body, req.user.id));
 });
+
+exports.getSummary = asyncHandler(async (req, res) => {
+    send(res, 200, 'Resumen del presupuesto.', await budgetService.getSummary(req.params.id, req.user.id));
+});
+
+exports.getCurrentSummary = asyncHandler(async (req, res) => {
+    const summary = await budgetService.getCurrentSummary(req.user.id);
+    send(res, 200, summary ? 'Resumen del mes.' : 'No hay presupuesto para este mes.', summary);
+});
+
+exports.payLine = asyncHandler(async (req, res) => {
+    send(res, 200, 'Gasto marcado como pagado.', await budgetService.payLine(req.params.id, req.user.id, req.params.expenseId, req.body));
+});
+
+exports.unpayLine = asyncHandler(async (req, res) => {
+    send(res, 200, 'Gasto marcado como no pagado.', await budgetService.unpayLine(req.params.id, req.user.id, req.params.expenseId));
+});

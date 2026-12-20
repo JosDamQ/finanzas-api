@@ -82,3 +82,14 @@ exports.listQuery = {
         year: { type: 'string', pattern: '^\\d{4}$', errorMessage: 'El año no es válido' },
     },
 };
+
+exports.payLine = {
+    type: 'object',
+    properties: {
+        paymentMethod: { type: 'string', enum: ['credit_card', 'debit', 'cash', 'transfer'], errorMessage: 'La forma de pago no es válida' },
+        card: { type: ['string', 'null'], pattern: '^[a-fA-F0-9]{24}$', errorMessage: 'La tarjeta no es válida' },
+        amount: { type: 'number', exclusiveMinimum: 0, errorMessage: 'El monto debe ser mayor a 0' },
+        date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', errorMessage: 'La fecha no es válida' },
+    },
+    additionalProperties: false,
+};
