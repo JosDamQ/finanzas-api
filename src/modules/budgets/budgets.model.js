@@ -84,4 +84,7 @@ budgetSchema.virtual('totalExpenses').get(function() {
     }, 0);
 });
 
+// Un solo presupuesto por usuario y mes.
+budgetSchema.index({ user: 1, year: -1, month: -1 }, { unique: true, name: 'user_month_unique' });
+
 module.exports = mongoose.model('Budget', budgetSchema);

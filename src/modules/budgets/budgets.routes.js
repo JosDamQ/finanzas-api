@@ -1,16 +1,20 @@
-const express = require('express');
-const router = express.Router();
-const budgetController = require('./budgets.controller');
-const { verifyToken } = require('../../middleware/loggedIn');
-const { validateBody } = require('../../middleware/AjvValidator/index');
-const schemaCreateBudget = require('../../middleware/AjvValidator/Budget/createBudget');
-const schemaCopyBudget = require('../../middleware/AjvValidator/Budget/copyBudget');
+'use strict';
 
-router.post('/', verifyToken, validateBody(schemaCreateBudget), budgetController.createBudget);
-router.get('/', verifyToken, budgetController.getBudgets);
-router.get('/:id', verifyToken, budgetController.getBudgetById);
-router.put('/:id', verifyToken, validateBody(schemaCreateBudget), budgetController.updateBudget);
-router.delete('/:id', verifyToken, budgetController.deleteBudget);
-router.post('/copy', verifyToken, validateBody(schemaCopyBudget), budgetController.copyBudget);
+const express = require('express');
+const budgetController = require('./budgets.controller');
+const schemas = require('./budgets.schemas');
+const { requireAuth } = require('../../middleware/auth');
+const { validateBody, validateQuery } = require('../../middleware/validate');
+
+const router = express.Router();
+
+router.use(requireAuth);
+
+router.post('/', validateBody(schemas.createBudget), budgetController.createBudget);
+router.post('/copy', validateBody(schemas.copyBudget), budgetController.copyBudget);
+router.get('/', validateQuery(schemas.listQuery), budgetController.getBudgets);
+router.get('/:id', budgetController.getBudgetById);
+router.put('/:id', validateBody(schemas.createBudget), budgetController.updateBudget);
+router.delete('/:id', budgetController.deleteBudget);
 
 module.exports = router;
