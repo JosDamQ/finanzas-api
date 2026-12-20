@@ -16,6 +16,11 @@ const day = (label) => ({
 const cardProperties = {
     name: { type: 'string', minLength: 1, maxLength: 60, errorMessage: 'El nombre de la tarjeta es obligatorio' },
     alias: { type: ['string', 'null'], maxLength: 60, errorMessage: 'El alias no es válido' },
+    network: {
+        type: ['string', 'null'],
+        enum: ['visa', 'mastercard', 'amex', null],
+        errorMessage: 'El tipo de tarjeta debe ser Visa, Mastercard o Amex',
+    },
     limitGTQ: { type: 'number', minimum: 0, errorMessage: 'El límite debe ser 0 o más' },
     installmentsLimit: {
         type: ['number', 'null'],

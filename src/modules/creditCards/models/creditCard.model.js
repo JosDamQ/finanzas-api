@@ -13,6 +13,12 @@ const creditCardSchema = mongoose.Schema({
     alias: {
         type: String
     },
+    // Red de la tarjeta para dibujarla en la app. null = sin elegir (tarjetas viejas).
+    network: {
+        type: String,
+        enum: ['visa', 'mastercard', 'amex', null],
+        default: null
+    },
     limitGTQ: {
         type: Number,
         required: true

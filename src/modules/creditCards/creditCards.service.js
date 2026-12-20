@@ -83,6 +83,7 @@ exports.createCard = async (data, userId) => {
         user: userId,
         name: data.name,
         alias: data.alias,
+        network: data.network || null,
         limitGTQ: data.limitGTQ,
         installmentsLimit: data.installmentsLimit || data.limitGTQ * 2,
         cutoffDay: data.cutoffDay,
