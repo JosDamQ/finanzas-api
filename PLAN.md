@@ -145,7 +145,7 @@ Cómo funciona:
 
 Tareas:
 - [x] Los renglones del presupuesto ya tenían `category`; se usa para cruzar con los movimientos ("General"/"otros" = sin categoría, solo se ligan por pago directo).
-- [x] `GET /budgets/:id/summary` y `GET /budgets/current/summary`: por renglón planeado/gastado/restante, por sección ingreso recibido, sin presupuestar por categoría y **libre para gastar** = ingreso − ahorro − Σ máx(planeado, gastado) − sin presupuestar. Un renglón marcado pagado sin movimiento cuenta lo planeado (compatibilidad).
+- [x] `GET /budgets/:id/summary` y `GET /budgets/current/summary`: por renglón planeado/gastado/restante, por sección ingreso recibido, sin presupuestar por categoría y **libre para gastar** = ingreso − ahorro − Σ comprometido − sin presupuestar, donde comprometido = lo pagado si el renglón ya se pagó (si sobró, vuelve a lo libre) o máx(planeado, gastado) si no. Un renglón marcado pagado sin movimiento cuenta lo planeado (compatibilidad).
 - [x] `POST /budgets/:id/expenses/:expenseId/pay` (forma de pago, tarjeta, monto opcionales) crea el movimiento ligado; `/unpay` lo borra. El front nuevo debe usar estos endpoints, no el PUT.
 
 ### 2.4 La app aprende
@@ -171,18 +171,21 @@ Tareas:
 
 ## Fase 3 — Front nuevo en React (`finanzas/web`)
 
-Stack: Vite + React + TypeScript, Tailwind, TanStack Query, React Router, `vite-plugin-pwa`.
+Stack: Vite + React + TypeScript, TanStack Query, React Router, `vite-plugin-pwa` (service worker propio en `src/sw.ts` para push). **Estilos con CSS plano y variables** (`src/styles.css`) en vez de Tailwind: son pocas pantallas y así no hay otra dependencia.
 
-- [ ] **Antes de programar:** diseño de 3–4 pantallas para aprobar.
-- [ ] Barra inferior: Inicio · Movimientos · ＋ · Presupuesto · Tarjetas.
-- [ ] Login: botón grande de Face ID + correo/contraseña; errores visibles.
-- [ ] Inicio: "Te quedan Q X esta quincena", pagos pendientes, próximas cuotas, últimos movimientos, resumen de tarjetas.
-- [ ] ＋ Agregar: teclado del monto primero → categoría → forma de pago.
-- [ ] Movimientos: lista por día, filtros, bandeja "por revisar".
-- [ ] Presupuesto: quincenas, planeado vs. real por renglón, copiar mes.
-- [ ] Tarjetas: disponible normal y de cuotas, corte/pago, consumos, cuotas con progreso y pagar; **editar tarjeta**.
-- [ ] Ajustes: passkeys, notificaciones (activar/probar), guía de Atajos con llave personal, tipo de cambio, categorías.
-- [ ] Tema oscuro/claro según el sistema, formato "Q 1,234.50", respetar notch y barra inferior.
+- [x] **Antes de programar:** diseño para aprobar → opción C (blanco/azul cobalto, Manrope) con login estilo B.
+- [x] Barra inferior: Inicio · Movimientos · ＋ · Presupuesto · Tarjetas.
+- [x] Login: botón grande de Face ID + correo/contraseña; errores visibles.
+- [x] Inicio: "Te quedan Q X esta quincena" (anillo), bandeja por revisar, tarjetas, últimos movimientos.
+- [x] ＋ Agregar: frase o dictado ("45 almuerzo con la gold") que se interpreta en vivo con `POST /capture/parse` (no guarda), monto, categoría con emoji, forma de pago.
+- [x] Movimientos: semana/quincena/mes, gráfica de barras por categoría vs. plan, filtros, lista por día, bandeja "por revisar" (confirmar enseña a la app).
+- [x] Presupuesto: quincenas, ingreso y ahorro editables, planeado vs. real, marcar pagado con monto real y forma de pago, copiar mes, editar renglones.
+- [x] Tarjetas: dibujadas según red (Visa/Mastercard/Amex, `network` nuevo), disponible normal y de cuotas, corte/pago, consumos, cuotas con progreso y pagar, nueva cuota; **editar tarjeta**.
+- [x] Ajustes: Face ID, notificaciones (activar/probar + instrucciones de iPhone), llaves de Atajos, categorías propias, cerrar sesión. (El tipo de cambio se edita en cada tarjeta.)
+- [x] Tema oscuro/claro según el sistema, formato "Q1,234.50", respetar notch y barra inferior.
+- [ ] Pantalla para crear cuenta (el back ya tiene `/users/register`; por ahora solo hay un usuario).
+
+Para probar sin tocar Atlas: `pnpm dev:local` en `api/` (Mongo en memoria con datos de ejemplo, usuario `demo@finanzas.test` / `demo-1234`) y `pnpm dev` en `web/` (proxy de `/api` a `localhost:3200`).
 
 ---
 
@@ -223,3 +226,5 @@ Pasos que **solo el dueño** puede hacer están marcados con 👤.
 - **2026-12-20** — Fase 1 avanzada: 1.1 errores, 1.2 sesión (sin passkeys aún), 1.4 tarjetas (cálculo único por ciclo, alertas una vez por ciclo, editar tarjeta/transacción/cuota, deshacer pago de cuota), 1.7 adaptación a Vercel (falta verificar en deploy), 1.8 limpieza + 41 tests pasando. Pendiente de Fase 1: 1.3 passkeys, 1.5 Web Push, 1.6 Vercel Cron.
 - **2026-12-20** — **Fase 1 terminada en código**: passkeys (Face ID), Web Push (sin Firebase), job diario con Vercel Cron. 45 tests pasando. Repos `finanzas-api` y `finanzas-web` ahora públicos. Commits solo con el nombre del dueño (sin Co-Authored-By). Falta verificar en el primer deploy (Fase 4): que Vercel use `index.js`, conexión real a Atlas, Face ID y push desde el iPhone. Nada se ha probado aún contra la base real.
 - **2026-12-20** — **Fase 2 terminada (back)**: movimientos (extendiendo `transactions`), categorías + aprendizaje, parser en español, captura con llave personal (texto, Apple Pay, "cuánto me queda"), bandeja por revisar, presupuesto vs. real y pagar renglones, guía de Atajos. 74 tests pasando. Siguiente: Fase 3 (front React), empezando por el diseño para aprobar.
+- **2026-12-20** — Diseño: el usuario eligió la opción C (blanco/azul cobalto) con cambios: login estilo B, tarjetas dibujadas como Visa/Mastercard/Amex (campo nuevo `network` en tarjetas, `null` en las viejas), Movimientos con gráfica de barras por categoría y emojis, presupuesto con ingreso/ahorro editables y hoja "Marcar pagado" con monto real. Renglón pagado con menos de lo planeado libera la diferencia.
+- **2026-12-20** — **Fase 3 terminada (front)**: todas las pantallas del diseño C en React, probadas en vista de iPhone contra el back local (login con error visible, agregar por frase, confirmar pendiente, marcar pagado con menos libera lo libre, pagar cuota, crear llave, tema claro y oscuro). Back: `network` en tarjetas, `POST /capture/parse`, ajuste de lo comprometido y `pnpm dev:local`. 77 tests pasando. Siguiente: Fase 4 (deploy en Vercel con el dueño).
