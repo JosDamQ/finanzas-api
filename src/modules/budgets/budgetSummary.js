@@ -95,7 +95,9 @@ function summarizeBudget(budget, movements, rates = {}) {
         });
         const planned = lines.reduce((a, l) => a + l.planned, 0);
         const spent = lines.reduce((a, l) => a + l.spent, 0);
-        const committed = lines.reduce((a, l) => a + Math.max(l.planned, l.spent), 0);
+        // Renglón pagado con su movimiento: cuenta lo que de verdad se pagó (si sobró, vuelve a lo libre).
+        // Si no está pagado: se reserva lo planeado, o lo gastado si ya se pasó.
+        const committed = lines.reduce((a, l) => a + (l.isPaid && l.movements > 0 ? l.spent : Math.max(l.planned, l.spent)), 0);
         const unbudgetedList = Object.entries(s.unbudgeted)
             .map(([category, amount]) => ({ category, amount: round2(amount) }))
             .sort((a, b) => b.amount - a.amount);
@@ -112,7 +114,7 @@ function summarizeBudget(budget, movements, rates = {}) {
             spent: round2(spent),
             unbudgeted: round2(unbudgeted),
             unbudgetedByCategory: unbudgetedList,
-            // Lo que queda libre: ingreso − ahorro − lo planeado (o lo gastado si se pasó) − lo no presupuestado.
+            // Lo que queda libre: ingreso − ahorro − lo comprometido por renglón − lo no presupuestado.
             freeToSpend: round2(freeToSpend),
             lines,
         };
