@@ -1,0 +1,266 @@
+'use strict';
+
+// Fase 2: movimientos, categorías, aprendizaje, captura con llave y presupuesto vs. real.
+require('./setup');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const request = require('supertest');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { summarizeBudget } = require('../src/modules/budgets/budgetSummary');
+
+let mongod, app, mongoose;
+
+test.before(async () => {
+    mongod = await MongoMemoryServer.create();
+    process.env.URI_MONGO = mongod.getUri('finanzas-fase2');
+    app = require('../config/app');
+    mongoose = require('mongoose');
+    await require('../config/mongo').connect();
+    await mongoose.connection.syncIndexes();
+});
+
+test.after(async () => {
+    await mongoose.disconnect();
+    await mongod.stop();
+});
+
+const gt = (iso) => new Date(`${iso}T12:00:00-06:00`);
+
+test('resumen de presupuesto (puro): quincenas, renglones, sin presupuestar y libre', () => {
+    const budget = {
+        _id: 'b1',
+        month: 1,
+        year: 2027,
+        type: 'bi-weekly',
+        sections: [
+            {
+                title: 'Primera',
+                income: 3000,
+                savings: 500,
+                expenses: [
+                    { _id: 'l1', name: 'Comida', category: 'comida', amount: 800 },
+                    { _id: 'l2', name: 'Internet', category: 'General', amount: 300, isPaid: true },
+                    { _id: 'l3', name: 'Gasolina', category: 'gasolina', amount: 400 },
+                ],
+            },
+            { title: 'Segunda', income: 3000, savings: 0, expenses: [{ _id: 'l4', name: 'Comida', category: 'comida', amount: 800 }] },
+        ],
+    };
+    const movements = [
+        { type: 'expense', amount: 45, currency: 'GTQ', category: 'comida', date: gt('2027-01-03') },
+        { type: 'expense', amount: 300, currency: 'GTQ', category: 'comida', date: gt('2027-01-15') },
+        { type: 'expense', amount: 500, currency: 'GTQ', category: 'gasolina', date: gt('2027-01-10') }, // se pasó
+        { type: 'expense', amount: 10, currency: 'USD', category: 'ropa', date: gt('2027-01-05'), card: 'c1' },
+        { type: 'expense', amount: 100, currency: 'GTQ', category: 'comida', date: gt('2027-01-20') }, // segunda quincena
+        { type: 'income', amount: 3000, currency: 'GTQ', category: 'salario', date: gt('2027-01-15') },
+    ];
+    const s = summarizeBudget(budget, movements, { c1: 7.75 });
+    const [first, second] = s.sections;
+
+    assert.deepEqual(first.lines.map((l) => [l.name, l.spent, l.remaining]), [
+        ['Comida', 345, 455],
+        ['Internet', 300, 0], // marcado pagado sin movimiento → cuenta lo planeado
+        ['Gasolina', 500, -100],
+    ]);
+    assert.deepEqual(first.unbudgetedByCategory, [{ category: 'ropa', amount: 77.5 }]);
+    assert.equal(first.incomeReceived, 3000);
+    // 3000 − 500 − (800 + 300 + 500) − 77.5
+    assert.equal(first.freeToSpend, 822.5);
+    assert.equal(second.lines[0].spent, 100);
+    assert.equal(second.freeToSpend, 2200);
+});
+
+test('flujo Fase 2 completo', async (t) => {
+    const agent = request.agent(app);
+    await agent.post('/api/v1/users/register').send({ name: 'Yo', birthdate: '2004-01-01', phone: 55557777, email: 'fase2@correo.com', password: 'clave-segura' });
+    const card = (await agent.post('/api/v1/credit-cards').send({ name: 'Gold BI', alias: 'gold', limitGTQ: 5000, cutoffDay: 15, paymentDay: 5 })).body.data;
+
+    await t.test('categorías: base + propias', async () => {
+        let res = await agent.get('/api/v1/categories');
+        assert.ok(res.body.data.find((c) => c.key === 'comida' && c.isDefault));
+        res = await agent.post('/api/v1/categories').send({ name: 'Fútbol', icon: '⚽', keywords: ['cancha', 'fut'] });
+        assert.equal(res.status, 201, res.body.message);
+        assert.equal(res.body.data.key, 'futbol');
+        res = await agent.post('/api/v1/categories').send({ name: 'futbol' });
+        assert.equal(res.status, 409);
+        res = await agent.delete('/api/v1/categories/comida');
+        assert.equal(res.status, 400);
+    });
+
+    let cashId;
+    await t.test('movimientos: efectivo, tarjeta, validaciones', async () => {
+        let res = await agent.post('/api/v1/movements').send({ amount: 45, description: 'Almuerzo', category: 'comida', paymentMethod: 'cash', date: '2027-01-03' });
+        assert.equal(res.status, 201, res.body.message);
+        assert.equal(res.body.data.card, null);
+        assert.equal(res.body.data.source, 'manual');
+        cashId = res.body.data._id;
+
+        res = await agent.post('/api/v1/movements').send({ amount: 300, description: 'Super', category: 'super', paymentMethod: 'credit_card' });
+        assert.equal(res.status, 400);
+        assert.match(res.body.message, /tarjeta/);
+
+        res = await agent.post('/api/v1/movements').send({ amount: 300, merchant: 'Walmart', category: 'super', card: card._id, date: '2027-01-04' });
+        assert.equal(res.status, 201, res.body.message);
+        assert.equal(res.body.data.paymentMethod, 'credit_card');
+        assert.equal(res.body.data.description, 'Walmart');
+
+        res = await agent.post('/api/v1/movements').send({ amount: 10, category: 'no-existe' });
+        assert.equal(res.status, 400);
+
+        // El gasto con tarjeta afecta el disponible; el de efectivo no.
+        res = await agent.get(`/api/v1/credit-cards/${card._id}`);
+        assert.equal(res.body.data.card.availableGTQ, 4700);
+    });
+
+    await t.test('filtros y búsqueda', async () => {
+        let res = await agent.get('/api/v1/movements?paymentMethod=cash');
+        assert.equal(res.body.data.total, 1);
+        res = await agent.get('/api/v1/movements?q=walm');
+        assert.equal(res.body.data.items[0].merchant, 'Walmart');
+        res = await agent.get('/api/v1/movements?from=2027-01-04&to=2027-01-04');
+        assert.equal(res.body.data.total, 1);
+    });
+
+    let key;
+    await t.test('llave personal para Atajos', async () => {
+        const res = await agent.post('/api/v1/api-keys').send({ name: 'iPhone' });
+        assert.equal(res.status, 201);
+        key = res.body.data.key;
+        assert.match(key, /^fin_/);
+        assert.equal(res.body.data.hash, undefined);
+        const list = await agent.get('/api/v1/api-keys');
+        assert.equal(list.body.data[0].key, undefined, 'la llave completa no se vuelve a mostrar');
+
+        const bad = await request(app).post('/api/v1/capture/text').set('Authorization', 'Bearer fin_falsa').send({ text: '45 almuerzo' });
+        assert.equal(bad.status, 401);
+        assert.match(bad.body.message, /llave/);
+    });
+
+    await t.test('captura por voz con la llave', async () => {
+        let res = await request(app).post('/api/v1/capture/text').set('Authorization', `Bearer ${key}`).send({ text: '45 almuerzo con la gold' });
+        assert.equal(res.status, 201, res.body.message);
+        assert.equal(res.body.data.movement.source, 'voice');
+        assert.equal(res.body.data.movement.status, 'confirmed');
+        assert.equal(res.body.data.movement.card, card._id);
+        assert.equal(res.body.message, '✅ Gasto de Q45.00 · Comida · Gold BI');
+
+        res = await request(app).post('/api/v1/capture/text').set('X-Api-Key', key).send({ text: '35 cosas varias' });
+        assert.equal(res.body.data.movement.status, 'review');
+        assert.match(res.body.message, /por revisar/);
+
+        res = await request(app).post('/api/v1/capture/text').set('X-Api-Key', key).send({ text: 'almuerzo' });
+        assert.equal(res.status, 400);
+        assert.match(res.body.message, /monto/);
+    });
+
+    await t.test('Apple Pay: tarjeta por alias y comercio conocido', async () => {
+        let res = await request(app)
+            .post('/api/v1/capture/apple-pay')
+            .set('X-Api-Key', key)
+            .send({ amount: 'Q 85.50', merchant: 'POLLO CAMPERO MIRAFLORES', card: 'Gold' });
+        assert.equal(res.status, 201, res.body.message);
+        const m = res.body.data.movement;
+        assert.equal(m.amount, 85.5);
+        assert.equal(m.category, 'comida');
+        assert.equal(m.card, card._id);
+        assert.equal(m.source, 'apple_pay');
+        assert.equal(m.status, 'confirmed');
+
+        // Comercio desconocido + tarjeta de débito no registrada → por revisar
+        res = await request(app)
+            .post('/api/v1/capture/apple-pay')
+            .set('X-Api-Key', key)
+            .send({ amount: '120.00', merchant: 'La Bodeguita', card: 'Débito BI' });
+        assert.equal(res.body.data.movement.status, 'review');
+        assert.equal(res.body.data.movement.paymentMethod, 'debit');
+    });
+
+    await t.test('bandeja: confirmar con corrección enseña a la app', async () => {
+        let res = await agent.get('/api/v1/movements/review-count');
+        assert.equal(res.body.data.count, 2);
+
+        res = await agent.get('/api/v1/movements?status=review');
+        const bodeguita = res.body.data.items.find((m) => m.merchant === 'La Bodeguita');
+        res = await agent.post(`/api/v1/movements/${bodeguita._id}/confirm`).send({ category: 'super', card: card._id });
+        assert.equal(res.status, 200, res.body.message);
+        assert.equal(res.body.data.status, 'confirmed');
+
+        // La próxima vez ya sabe: súper y con la Gold
+        res = await request(app)
+            .post('/api/v1/capture/apple-pay')
+            .set('X-Api-Key', key)
+            .send({ amount: '60', merchant: 'La Bodeguita', card: 'Débito BI' });
+        const next = res.body.data.movement;
+        assert.equal(next.category, 'super');
+        assert.equal(next.paymentMethod, 'credit_card');
+        assert.equal(next.card, card._id);
+        assert.equal(next.status, 'confirmed');
+
+        res = await agent.get('/api/v1/movements/review-count');
+        assert.equal(res.body.data.count, 1);
+    });
+
+    await t.test('editar y borrar movimiento', async () => {
+        let res = await agent.patch(`/api/v1/movements/${cashId}`).send({ amount: 50, category: 'futbol' });
+        assert.equal(res.body.data.amount, 50);
+        assert.equal(res.body.data.category, 'futbol');
+        res = await agent.delete('/api/v1/categories/futbol');
+        assert.equal(res.status, 200);
+        res = await agent.get(`/api/v1/movements/${cashId}`);
+        assert.equal(res.body.data.category, 'otros', 'al borrar la categoría pasa a Otros');
+        res = await agent.delete(`/api/v1/movements/${cashId}`);
+        assert.equal(res.status, 200);
+    });
+
+    await t.test('presupuesto vs. real, pagar renglón y "¿cuánto me queda?"', async () => {
+        const { localDay } = require('../src/modules/creditCards/cardMath');
+        const today = localDay(new Date());
+        // Usuario aparte para que no se mezclen los gastos de las pruebas anteriores.
+        const agent = request.agent(app);
+        await agent.post('/api/v1/users/register').send({ name: 'Otro', birthdate: '2004-01-01', phone: 55558888, email: 'budget@correo.com', password: 'clave-segura' });
+        const key = (await agent.post('/api/v1/api-keys').send({})).body.data.key;
+        const res0 = await agent.post('/api/v1/budgets').send({
+            month: today.m + 1,
+            year: today.y,
+            type: 'monthly',
+            sections: [{ title: 'Mes', income: 5000, savings: 1000, expenses: [{ name: 'Comida', category: 'comida', amount: 1000 }, { name: 'Internet', amount: 300 }] }],
+        });
+        assert.equal(res0.status, 201, res0.body.message);
+        const budget = res0.body.data;
+        const internet = budget.sections[0].expenses[1];
+
+        await agent.post('/api/v1/movements').send({ amount: 120, category: 'comida', paymentMethod: 'cash' });
+        await agent.post('/api/v1/movements').send({ amount: 80, category: 'ropa', paymentMethod: 'cash' });
+
+        let res = await agent.post(`/api/v1/budgets/${budget._id}/expenses/${internet._id}/pay`).send({ paymentMethod: 'transfer' });
+        assert.equal(res.status, 200, res.body.message);
+        assert.equal(res.body.data.movement.source, 'budget');
+        res = await agent.post(`/api/v1/budgets/${budget._id}/expenses/${internet._id}/pay`);
+        assert.equal(res.status, 400, 'no se paga dos veces');
+
+        res = await agent.get(`/api/v1/budgets/${budget._id}/summary`);
+        assert.equal(res.status, 200, res.body.message);
+        const section = res.body.data.sections[0];
+        assert.equal(section.lines[0].spent, 120);
+        assert.equal(section.lines[1].spent, 300);
+        assert.equal(section.lines[1].movements, 1);
+        assert.deepEqual(section.unbudgetedByCategory, [{ category: 'ropa', amount: 80 }]);
+        assert.equal(section.freeToSpend, 5000 - 1000 - 1000 - 300 - 80);
+
+        res = await request(app).get('/api/v1/capture/remaining').set('X-Api-Key', key);
+        assert.match(res.body.message, /^Te quedan Q2,620\.00 libres/);
+
+        res = await agent.post(`/api/v1/budgets/${budget._id}/expenses/${internet._id}/unpay`);
+        assert.equal(res.status, 200);
+        res = await agent.get(`/api/v1/budgets/${budget._id}/summary`);
+        assert.equal(res.body.data.sections[0].lines[1].spent, 0, 'se borró el movimiento del pago');
+    });
+
+    await t.test('la ruta vieja de transacciones de tarjeta sigue funcionando', async () => {
+        const res = await agent.post(`/api/v1/credit-cards/${card._id}/transactions`).send({ description: 'Tele', amount: 100, currency: 'GTQ' });
+        assert.equal(res.status, 201, res.body.message);
+        assert.equal(res.body.data.paymentMethod, 'credit_card');
+        const list = await agent.get(`/api/v1/movements?card=${card._id}`);
+        assert.ok(list.body.data.items.some((m) => m.description === 'Tele'));
+    });
+});
