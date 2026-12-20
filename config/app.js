@@ -1,44 +1,59 @@
 'use strict';
-const { env } = require('../config/env');
 
 const express = require('express');
 const morgan = require('morgan');
 const cors = require('cors');
 const helmet = require('helmet');
-const app = express();
-const port = env.port || 3200;
+const cookieParser = require('cookie-parser');
 
-// import routes
-/* 
-const userRoutes = require('../routes/userRoutes');
-const productRoutes = require('../routes/productRoutes');
-*/
+const { env } = require('./env');
+const mongo = require('./mongo');
+const { asyncHandler, send, AppError } = require('../src/utils/http');
+const { errorHandler } = require('../src/middleware/errorHandler');
+
 const userRoutes = require('../src/modules/users/users.routes');
 const budgetRoutes = require('../src/modules/budgets/budgets.routes');
 const creditCardRoutes = require('../src/modules/creditCards/creditCards.routes');
+const passkeyRoutes = require('../src/modules/passkeys/passkeys.routes');
+const notificationRoutes = require('../src/modules/notifications/notifications.routes');
+const jobRoutes = require('../src/modules/jobs/jobs.routes');
 
-// Config server
-app.use(express.urlencoded({ extended: false }));
-app.use(express.json());
-app.use(morgan('dev'));
+const app = express();
+
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+
 app.use(helmet());
-app.use(cors());
+app.use(
+    cors({
+        origin: env.appOrigins.length ? env.appOrigins : true,
+        credentials: true,
+    })
+);
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: false }));
+app.use(cookieParser());
+if (!env.isTest) app.use(morgan(env.isProduction ? 'tiny' : 'dev'));
 
-// Set up routes
-/* 
-app.use('/api/users', userRoutes);
-app.use('/api/products', productRoutes);
-*/
+app.get('/api/v1/health', (req, res) => send(res, 200, 'API funcionando', { ok: true }));
+
+// Asegura la conexión a Mongo antes de cualquier ruta que la use.
+app.use(
+    '/api/v1',
+    asyncHandler(async (req, res, next) => {
+        await mongo.connect();
+        next();
+    })
+);
+
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/budgets', budgetRoutes);
 app.use('/api/v1/credit-cards', creditCardRoutes);
+app.use('/api/v1/passkeys', passkeyRoutes);
+app.use('/api/v1/notifications', notificationRoutes);
+app.use('/api/v1/cron', jobRoutes);
 
-// Test route
-app.post('/', (req, res) => {
-    res.send('API is working');
-});
-// Start server
-exports.initSever = () => {
-    app.listen(port);
-    console.log(`Server is running on port ${port}`);
-}
+app.use((req, res, next) => next(new AppError(404, 'Ruta no encontrada')));
+app.use(errorHandler);
+
+module.exports = app;
