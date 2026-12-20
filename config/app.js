@@ -17,6 +17,10 @@ const creditCardRoutes = require('../src/modules/creditCards/creditCards.routes'
 const passkeyRoutes = require('../src/modules/passkeys/passkeys.routes');
 const notificationRoutes = require('../src/modules/notifications/notifications.routes');
 const jobRoutes = require('../src/modules/jobs/jobs.routes');
+const movementRoutes = require('../src/modules/movements/movements.routes');
+const categoryRoutes = require('../src/modules/categories/categories.routes');
+const apiKeyRoutes = require('../src/modules/apiKeys/apiKeys.routes');
+const captureRoutes = require('../src/modules/capture/capture.routes');
 
 const app = express();
 
@@ -52,6 +56,10 @@ app.use('/api/v1/credit-cards', creditCardRoutes);
 app.use('/api/v1/passkeys', passkeyRoutes);
 app.use('/api/v1/notifications', notificationRoutes);
 app.use('/api/v1/cron', jobRoutes);
+app.use('/api/v1/movements', movementRoutes);
+app.use('/api/v1/categories', categoryRoutes);
+app.use('/api/v1/api-keys', apiKeyRoutes);
+app.use('/api/v1/capture', captureRoutes);
 
 app.use((req, res, next) => next(new AppError(404, 'Ruta no encontrada')));
 app.use(errorHandler);
