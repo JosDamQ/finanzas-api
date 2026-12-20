@@ -193,12 +193,12 @@ Para probar sin tocar Atlas: `pnpm dev:local` en `api/` (Mongo en memoria con da
 
 Pasos que **solo el dueño** puede hacer están marcados con 👤.
 
-- [ ] Respaldo de Atlas (`mongodump`).
-- [ ] Subir código a GitHub.
-- [ ] 👤 Crear cuenta de Vercel con GitHub y autorizar.
-- [ ] Importar `finanzas-api` en Vercel; 👤 pegar variables de entorno.
+- [x] Respaldo de Atlas (`mongodump`) → `finanzas/respaldos/atlas-2026-12-20/` (fuera de los repos).
+- [x] Subir código a GitHub.
+- [x] 👤 Crear cuenta de Vercel con GitHub y autorizar.
+- [x] Importar `finanzas-api` en Vercel; 👤 pegar variables de entorno. → **https://finanzas-api-blond.vercel.app** (entrada `api/index.js` + rewrite en `vercel.json`; `web-push` se carga con `import()` porque Vercel no permite `require()` de módulos ES).
 - [ ] 👤 Revisar en Atlas → Network Access que acepte conexiones de Vercel (`0.0.0.0/0`, como ya debe estar por Render).
-- [ ] Importar `finanzas-web`, configurar rewrite de `/api`.
+- [x] Importar `finanzas-web`, configurar rewrite de `/api`. → **https://finanzas-web-hazel.vercel.app**; `APP_ORIGIN` del back = esa URL (también es el dominio de Face ID: si se cambia de dominio hay que registrar Face ID de nuevo).
 - [ ] (Opcional, durante la transición) apuntar la app de Flutter al back nuevo.
 - [ ] 👤 En el iPhone: Safari → Compartir → "Agregar a pantalla de inicio"; registrar Face ID; activar notificaciones; mandar prueba.
 - [ ] 👤 Armar los Atajos con la guía.
@@ -228,3 +228,4 @@ Pasos que **solo el dueño** puede hacer están marcados con 👤.
 - **2026-12-20** — **Fase 2 terminada (back)**: movimientos (extendiendo `transactions`), categorías + aprendizaje, parser en español, captura con llave personal (texto, Apple Pay, "cuánto me queda"), bandeja por revisar, presupuesto vs. real y pagar renglones, guía de Atajos. 74 tests pasando. Siguiente: Fase 3 (front React), empezando por el diseño para aprobar.
 - **2026-12-20** — Diseño: el usuario eligió la opción C (blanco/azul cobalto) con cambios: login estilo B, tarjetas dibujadas como Visa/Mastercard/Amex (campo nuevo `network` en tarjetas, `null` en las viejas), Movimientos con gráfica de barras por categoría y emojis, presupuesto con ingreso/ahorro editables y hoja "Marcar pagado" con monto real. Renglón pagado con menos de lo planeado libera la diferencia.
 - **2026-12-20** — **Fase 3 terminada (front)**: todas las pantallas del diseño C en React, probadas en vista de iPhone contra el back local (login con error visible, agregar por frase, confirmar pendiente, marcar pagado con menos libera lo libre, pagar cuota, crear llave, tema claro y oscuro). Back: `network` en tarjetas, `POST /capture/parse`, ajuste de lo comprometido y `pnpm dev:local`. 77 tests pasando. Siguiente: Fase 4 (deploy en Vercel con el dueño).
+- **2026-12-20** — Fase 4 en curso: respaldo de Atlas hecho; back y front en Vercel y funcionando (health, login contra Atlas, CORS, opciones de Face ID por el dominio del front). Falta: 👤 instalar en el iPhone, Face ID, notificaciones, Atajos y luego apagar Render/Firebase.
