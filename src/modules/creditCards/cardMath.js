@@ -69,9 +69,21 @@ function getNextPaymentDate(paymentDay, now = new Date()) {
     return toISODate(payment);
 }
 
+/**
+ * Día de una fecha que se guardó sin hora ("2026-11-01" queda como medianoche UTC):
+ * ese día tal cual, no el anterior por la hora de Guatemala.
+ */
+function calendarDay(date) {
+    const dt = new Date(date);
+    if (dt.getUTCHours() === 0 && dt.getUTCMinutes() === 0 && dt.getUTCSeconds() === 0 && dt.getUTCMilliseconds() === 0) {
+        return { y: dt.getUTCFullYear(), m: dt.getUTCMonth(), d: dt.getUTCDate() };
+    }
+    return localDay(dt);
+}
+
 /** Cuántos cortes ya pasaron desde `startDate` (un corte el mismo día de la compra cuenta). */
 function cutoffsPassedSince(cutoffDay, startDate, now = new Date()) {
-    const start = localDay(startDate);
+    const start = calendarDay(startDate);
     const today = localDay(now);
     const startN = dayNumber(start);
     const todayN = dayNumber(today);
@@ -94,9 +106,9 @@ const round2 = (n) => Math.round(n * 100) / 100;
 
 /**
  * Estado de un plan de cuotas.
- * - Cuotas esperadas = cortes pasados + 1 (la del ciclo actual también cuenta).
- * - Pendientes = esperadas − pagadas. Esas son las que ocupan el disponible normal
- *   hasta que se marcan como pagadas.
+ * - Cada corte desde la compra cobra una cuota: cuotas cobradas = cortes pasados.
+ *   La del ciclo actual todavía no se debe (se cobra en el próximo corte).
+ * - Pendientes = cobradas − pagadas. Esas ocupan el disponible normal hasta marcarlas pagadas.
  */
 function installmentStatus(installment, cutoffDay, now = new Date()) {
     const total = installment.totalInstallments || 0;
@@ -106,7 +118,7 @@ function installmentStatus(installment, cutoffDay, now = new Date()) {
 
     const expected = Math.min(
         total,
-        cutoffsPassedSince(cutoffDay, installment.startDate || now, now) + 1
+        cutoffsPassedSince(cutoffDay, installment.startDate || now, now)
     );
     const pending = isActive ? Math.max(0, expected - paid) : 0;
     const remaining = Math.max(0, (installment.totalAmount || 0) - paid * perInstallment);

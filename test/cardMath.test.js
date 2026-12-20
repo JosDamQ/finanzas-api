@@ -45,21 +45,32 @@ test('cortes pasados desde una fecha', () => {
     assert.equal(m.cutoffsPassedSince(15, gt('2026-12-16'), gt('2027-03-20')), 3);
 });
 
-test('cuotas: la del ciclo actual queda pendiente hasta pagarla', () => {
+test('cuotas: cada corte cobra una cuota; la del ciclo actual todavía no se debe', () => {
     const plan = { totalInstallments: 10, paidInstallments: 0, amountPerInstallment: 300, totalAmount: 3000, startDate: gt('2026-12-01') };
 
     let s = m.installmentStatus(plan, 15, gt('2026-12-10'));
-    assert.equal(s.pending, 1);
+    assert.equal(s.pending, 0); // la primera se cobra en el corte del 15
     assert.equal(s.remaining, 3000);
 
-    s = m.installmentStatus({ ...plan, paidInstallments: 1 }, 15, gt('2026-12-12'));
-    assert.equal(s.pending, 0); // ya pagó la de este ciclo
+    s = m.installmentStatus(plan, 15, gt('2026-12-20'));
+    assert.equal(s.pending, 1); // ya la cobró el corte
 
     s = m.installmentStatus({ ...plan, paidInstallments: 1 }, 15, gt('2026-12-20'));
-    assert.equal(s.pending, 1); // nuevo ciclo, nueva cuota
+    assert.equal(s.pending, 0); // pagada
 
     s = m.installmentStatus(plan, 15, gt('2027-01-20'));
-    assert.equal(s.pending, 3); // atrasado: no se "olvidan" cuotas sin pagar
+    assert.equal(s.pending, 2); // atrasado: no se "olvidan" cuotas sin pagar
+});
+
+test('cuotas: caso real (perfumes, corte día 6): solo se debe la del último corte', () => {
+    // Compra el 1 de noviembre guardada sin hora; pagó la del corte del 6 de nov.
+    const plan = { totalInstallments: 6, paidInstallments: 1, amountPerInstallment: 174.5, totalAmount: 1047, startDate: new Date('2026-11-01') };
+    assert.equal(m.installmentStatus(plan, 6, gt('2026-12-20')).pending, 1);
+});
+
+test('fecha guardada sin hora no se corre al día anterior', () => {
+    // 7 de dic sin hora = medianoche UTC (6 de dic en Guatemala): no debe contar el corte del 6.
+    assert.equal(m.cutoffsPassedSince(6, new Date('2026-12-07'), gt('2026-12-20')), 0);
 });
 
 test('cuotas: plan completo no ocupa nada', () => {
@@ -83,12 +94,12 @@ test('resumen de tarjeta con dólares y cuotas', () => {
     const installments = [
         { totalInstallments: 10, paidInstallments: 0, amountPerInstallment: 300, totalAmount: 3000, currency: 'GTQ', startDate: gt('2026-12-01') },
     ];
-    const s = m.summarizeCard(card, transactions, installments, gt('2026-12-10'));
-    assert.equal(s.totalDebtGTQ, 500 + 780 + 300);
+    const s = m.summarizeCard(card, transactions, installments, gt('2026-12-20'));
+    assert.equal(s.totalDebtGTQ, 500 + 780 + 300); // la cuota que cobró el corte del 15
     assert.equal(s.availableGTQ, 5000 - 1580);
     assert.equal(s.installmentsDebtGTQ, 3000);
     assert.equal(s.availableInstallmentsGTQ, 7000);
-    assert.deepEqual(s.currentCycle, { start: '2026-11-16', end: '2026-12-15' });
+    assert.deepEqual(s.currentCycle, { start: '2026-12-16', end: '2027-01-15' });
     assert.equal(s.nextPaymentDate, '2027-01-05');
 });
 
