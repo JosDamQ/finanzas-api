@@ -126,7 +126,10 @@ function summarizeCard(card, transactions, installments, now = new Date()) {
     let installmentsDebt = 0;
 
     for (const t of transactions) {
-        if (!t.isPaid) normalDebt += toGTQ(t.amount, t.currency, rate);
+        if (t.isPaid) continue;
+        // Un ingreso a la tarjeta (reembolso/abono) resta deuda.
+        const sign = t.type === 'income' ? -1 : 1;
+        normalDebt += sign * toGTQ(t.amount, t.currency, rate);
     }
 
     for (const i of installments) {

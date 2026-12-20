@@ -48,6 +48,7 @@ function withInstallmentStatus(installment, card) {
  * Solo una vez por nivel en cada ciclo de corte.
  */
 async function notifyLimitIfNeeded(card, userId) {
+    if (!card) return;
     try {
         const { transactions, installments } = await loadDebts(card._id);
         const summary = summarizeCard(card, transactions, installments);
@@ -301,3 +302,5 @@ exports.deleteInstallment = async (installmentId, userId) => {
     const installment = await InstallmentModel.findOneAndDelete({ _id: installmentId, user: userId });
     if (!installment) throw new AppError(404, INSTALLMENT_NOT_FOUND);
 };
+
+exports.notifyLimitIfNeeded = notifyLimitIfNeeded;
