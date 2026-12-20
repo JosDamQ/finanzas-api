@@ -58,62 +58,66 @@ iPhone (web instalada en pantalla de inicio)
 | `URI_MONGO` | Conexión a Atlas (la misma de Render) | ya existe |
 | `SECRET_KEY` | Firmar los JWT (puede ser la misma de Render) | ya existe |
 | `PORT` | Solo para correr local | ya existe (no se usa en Vercel) |
-| `FIREBASE_*` | Push viejo de FCM | se elimina en 1.5 |
-| `APP_ORIGIN` | URL del front (CORS y passkeys), ej. `https://finanzas-web.vercel.app` | nueva |
-| `WEBAUTHN_RP_ID` | Dominio para passkeys, ej. `finanzas-web.vercel.app` | nueva (1.3) |
-| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | Web Push | nuevas (1.5) |
-| `CRON_SECRET` | Proteger el endpoint del cron | nueva (1.6) |
+| `FIREBASE_*` | Push viejo de FCM | **ya no se usa** (no ponerla en Vercel) |
+| `APP_ORIGIN` | URL del front (CORS y passkeys), ej. `https://finanzas-web.vercel.app`. Varias separadas por coma. | nueva |
+| `WEBAUTHN_RP_ID` | Dominio de las passkeys. Vacío = se toma de `APP_ORIGIN`. **Si cambia, hay que registrar Face ID de nuevo.** | nueva, opcional |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web Push. Ya generadas en el `.env` local del dueño (copiarlas tal cual a Vercel). | nuevas |
+| `VAPID_SUBJECT` | `mailto:…` o URL https. Vacío = se usa `APP_ORIGIN`. | nueva, opcional |
+| `CRON_SECRET` | Vercel lo manda solo en el cron. Ya generado en el `.env` local. | nueva |
 
 ---
 
 ## Fase 1 — Back: base sólida y en Vercel
 
 ### 1.1 Manejo de errores
-- [ ] Manejador global de errores (`AppError` + middleware) y `asyncHandler` para no repetir try/catch.
-- [ ] Todos los mensajes en español.
-- [ ] Login con un solo mensaje: "Correo o contraseña incorrectos" (no decir si el correo existe).
-- [ ] ID inválido (`CastError`) → 404/400, no 500.
-- [ ] Nunca devolver el hash de la contraseña (`toJSON` del modelo de usuario).
-- [ ] Mantener formato `{ success, message, data }`.
+- [x] Manejador global de errores (`AppError` + middleware) y `asyncHandler` para no repetir try/catch.
+- [x] Todos los mensajes en español.
+- [x] Login con un solo mensaje: "Correo o contraseña incorrectos" (no decir si el correo existe).
+- [x] ID inválido (`CastError`) → 404/400, no 500.
+- [x] Nunca devolver el hash de la contraseña (`toJSON` del modelo de usuario).
+- [x] Mantener formato `{ success, message, data }`.
 
 ### 1.2 Sesión
-- [ ] JWT de 15 días, en cookie `httpOnly; Secure; SameSite=Lax` + se sigue aceptando `Bearer`.
-- [ ] `POST /users/logout` borra la cookie.
-- [ ] Emails en minúsculas y sin espacios al registrar y al iniciar sesión (con soporte para correos viejos guardados con mayúsculas).
-- [ ] Límite de intentos de login (guardado en Mongo, porque en serverless la memoria no se comparte).
+- [x] JWT de 15 días, en cookie `httpOnly; Secure; SameSite=Lax` + se sigue aceptando `Bearer`.
+- [x] `POST /users/logout` borra la cookie.
+- [x] Emails en minúsculas y sin espacios al registrar y al iniciar sesión (con soporte para correos viejos guardados con mayúsculas).
+- [x] Límite de intentos de login (guardado en Mongo, porque en serverless la memoria no se comparte).
 
 ### 1.3 Face ID con passkeys
-- [ ] Endpoints de registro y login con WebAuthn (`@simplewebauthn/server`).
-- [ ] Challenges guardados en Mongo con TTL.
-- [ ] Varias passkeys por usuario; listarlas y borrarlas.
-- [ ] Correo/contraseña sigue funcionando siempre.
+- [x] Endpoints de registro y login con WebAuthn (`@simplewebauthn/server`).
+- [x] Challenges guardados en Mongo con TTL.
+- [x] Varias passkeys por usuario; listarlas, renombrarlas y borrarlas. Rutas en `/api/v1/passkeys`.
+- [x] Correo/contraseña sigue funcionando siempre.
 
 ### 1.4 Tarjetas y cuotas
-- [ ] Un solo módulo para calcular deuda/disponible (hoy está copiado 3 veces y no cuadra).
-- [ ] Usar el **ciclo de la tarjeta** (de fecha de corte a fecha de corte), no el mes calendario.
-- [ ] Alertas de 50 % y 90 % **una sola vez por ciclo**, al cruzar el umbral.
-- [ ] **Editar tarjeta** (nombre, alias, límite, límite de cuotas, día de corte, día de pago, tipo de cambio) con actualización parcial.
-- [ ] Editar transacciones y cuotas (hoy solo se pueden borrar).
-- [ ] Tipo de cambio configurable por tarjeta (opcional: tomarlo del servicio público del Banguat; verificar que exista y sea gratis).
+- [x] Un solo módulo para calcular deuda/disponible (hoy está copiado 3 veces y no cuadra).
+- [x] Usar el **ciclo de la tarjeta** (de fecha de corte a fecha de corte), no el mes calendario.
+- [x] Alertas de 50 % y 90 % **una sola vez por ciclo**, al cruzar el umbral.
+- [x] **Editar tarjeta** (nombre, alias, límite, límite de cuotas, día de corte, día de pago, tipo de cambio) con actualización parcial.
+- [x] Editar transacciones y cuotas (hoy solo se pueden borrar).
+- [x] Tipo de cambio configurable por tarjeta (se cambia al editar la tarjeta).
+- [ ] (Opcional: tomarlo del servicio público del Banguat; verificar que exista y sea gratis).
 
 ### 1.5 Notificaciones Web Push
-- [ ] Colección de suscripciones por dispositivo.
-- [ ] Endpoints: obtener llave pública, suscribirse, desuscribirse, enviar prueba.
-- [ ] Quitar `firebase-admin` y las variables `FIREBASE_*`.
+- [x] Colección de suscripciones por dispositivo.
+- [x] Endpoints en `/api/v1/notifications`: `public-key`, `status`, `subscribe`, `unsubscribe`, `test`. Los dispositivos que ya no existen (410) se borran solos.
+- [x] Quitar `firebase-admin` y las variables `FIREBASE_*`.
 
 ### 1.6 Jobs (Vercel Cron)
-- [ ] `GET /api/cron/daily` protegido con `CRON_SECRET`.
-- [ ] Recordatorio de pago de tarjeta 3 días antes y el mismo día (zona horaria `America/Guatemala`).
-- [ ] Día 1 del mes: crear el presupuesto copiando el anterior (todo "no pagado") y notificar.
+- [x] `GET /api/v1/cron/daily` protegido con `CRON_SECRET`; `vercel.json` lo programa a las 15:00 UTC (9:00 Guatemala). En el plan gratis Vercel puede ejecutarlo en cualquier momento dentro de esa hora. Corre una sola vez por día (colección `jobruns`). Local: `pnpm cron:daily`.
+- [x] Recordatorio de pago de tarjeta 3 días antes y el mismo día (zona horaria `America/Guatemala`).
+- [x] Día 1 del mes: crear el presupuesto copiando el más reciente (todo "no pagado") y notificar. Si ya existía, solo avisa; si nunca hubo, invita a crearlo.
 
 ### 1.7 Adaptar a Vercel
-- [ ] Separar la app de Express de `listen()` para que Vercel la use como función.
-- [ ] Reutilizar la conexión a Mongo entre invocaciones.
-- [ ] `vercel.json`. Local sigue funcionando con `pnpm dev`.
+- [x] Separar la app de Express de `listen()` para que Vercel la use como función.
+- [x] Reutilizar la conexión a Mongo entre invocaciones.
+- [x] `index.js` exporta la app (Vercel la usa como función con su soporte de Express) y solo levanta servidor + jobs cuando se corre directo. Local sigue con `pnpm dev`.
+- [ ] **Verificar en el primer deploy** que Vercel detecte Express y use `index.js`; si no, agregar `api/index.js` que exporte la app + rewrite en `vercel.json`.
 
 ### 1.8 Limpieza y tests
-- [ ] Quitar dependencias sin uso: `moment`, `handlebars`, `multer`, `nodemailer` (y `firebase-admin` en 1.5).
-- [ ] Tests (`node:test`) de lo delicado: login, cálculo de deuda, ciclo de corte.
+- [x] Quitar dependencias sin uso: `moment`, `handlebars`, `multer`, `nodemailer`.
+- [x] Quitar `firebase-admin` y `node-cron`. (El endpoint `PUT /users/fcm-token` se deja solo para que la app de Flutter no falle; ya no se usa.)
+- [x] Tests (`node:test`) de lo delicado: login, cálculo de deuda, ciclo de corte.
 
 ---
 
@@ -197,6 +201,19 @@ Pasos que **solo el dueño** puede hacer están marcados con 👤.
 
 ---
 
+## Notas técnicas (leer antes de cambiar cosas)
+
+- **Cuotas y disponible normal** (`src/modules/creditCards/cardMath.js`): cuotas esperadas = cortes pasados desde la compra + 1 (la del ciclo actual). Las pendientes (esperadas − pagadas) ocupan el disponible normal hasta marcarlas pagadas. Antes se usaba el mes calendario y se "olvidaban" cuotas atrasadas. Si el dueño prefiere otro criterio, se cambia solo ahí (hay tests en `test/cardMath.test.js`).
+- **Fechas** se interpretan en hora de Guatemala (UTC−6) aunque el servidor esté en UTC.
+- **Login y registro devuelven el token también en el cuerpo** solo para la app de Flutter vieja (usa `Bearer`). Quitarlo cuando se apague Flutter; el front nuevo usa solo la cookie `httpOnly`.
+- **Índices nuevos** (se crean solos al conectar): email único sin importar mayúsculas, un presupuesto por usuario/mes, TTL de intentos de login. Si la base vieja tuviera duplicados, Mongoose solo registra el error y la app sigue funcionando.
+- **Librerías ESM** (`@simplewebauthn/server`, `web-push`) se usan a través de adaptadores en `src/services/` para poder simularlas en los tests.
+- **Face ID en el front:** usar `@simplewebauthn/browser`. Flujo: `POST /passkeys/login/options` → `startAuthentication({ optionsJSON: data.options })` → `POST /passkeys/login/verify` con `{ challengeId, response }`. Registro igual con `register/*` y `startRegistration`.
+- **Push en el front:** el service worker recibe `{ title, body, url, tag, type }` y al tocar la notificación abre `url`.
+- **Tests:** `pnpm test`. `test/e2e.test.js` usa `mongodb-memory-server` (Mongo temporal), nunca la base real.
+
 ## Bitácora
 
-- **2026-12-20** — Análisis completo del código viejo y plan aprobado. Creados `finanzas/api` (desde `main` de finanzas-back) y `finanzas/web` (plantilla Vite React TS).
+- **2026-12-20** — Análisis completo del código viejo y plan aprobado. Creados `finanzas/api` (desde `main` de finanzas-back) y `finanzas/web` (plantilla Vite React TS), ambos privados en GitHub.
+- **2026-12-20** — Fase 1 avanzada: 1.1 errores, 1.2 sesión (sin passkeys aún), 1.4 tarjetas (cálculo único por ciclo, alertas una vez por ciclo, editar tarjeta/transacción/cuota, deshacer pago de cuota), 1.7 adaptación a Vercel (falta verificar en deploy), 1.8 limpieza + 41 tests pasando. Pendiente de Fase 1: 1.3 passkeys, 1.5 Web Push, 1.6 Vercel Cron.
+- **2026-12-20** — **Fase 1 terminada en código**: passkeys (Face ID), Web Push (sin Firebase), job diario con Vercel Cron. 45 tests pasando. Repos `finanzas-api` y `finanzas-web` ahora públicos. Commits solo con el nombre del dueño (sin Co-Authored-By). Falta verificar en el primer deploy (Fase 4): que Vercel use `index.js`, conexión real a Atlas, Face ID y push desde el iPhone. Nada se ha probado aún contra la base real.
