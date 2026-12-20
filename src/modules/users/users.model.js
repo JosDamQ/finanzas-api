@@ -1,55 +1,40 @@
-const mongoose = require("mongoose");
+'use strict';
 
-const userSchema = mongoose.Schema({
-    name: {
-        type: String,
-        required: true
+const mongoose = require('mongoose');
+
+const userSchema = new mongoose.Schema(
+    {
+        name: { type: String, required: true, trim: true },
+        birthdate: { type: Date, required: true },
+        phone: { type: Number, required: true },
+        email: {
+            type: String,
+            required: true,
+            trim: true,
+            lowercase: true,
+            match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'El correo no es válido'],
+        },
+        password: { type: String, required: true },
+        image: { type: String, default: null },
+        fcmToken: { type: String, default: null },
+        dateCreate: { type: Date, default: Date.now },
     },
-    // username: {
-    //     type: String,
-    //     required: true
-    // },
-    birthdate: {
-        type: Date,
-        required: true
-    },
-    phone: {
-        type: Number,
-        required: true,
-        minlength: 8,
-        maxlength: 8
-    },
-    email: {
-        type: String,
-        required: true,
-        validate: {
-            validator: function(value) {
-                // Expresión regular para validar un email
-                const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-                return emailRegex.test(value);
+    {
+        versionKey: false,
+        toJSON: {
+            transform(doc, ret) {
+                delete ret.password;
+                delete ret.fcmToken;
+                return ret;
             },
-            message: 'Invalid email format'
-        }
-    },
-    password: {
-        type: String,
-        required: true
-    },
-    image: {
-        type: String,
-        default: 'src/assets/default-user.jpg'
-    },
-    fcmToken: {
-        type: String,
-        default: null
-    },
-    dateCreate: {
-        type: Date,
-        default: Date.now
+        },
     }
-},{
-    versionKey: false
-})
+);
 
+// Comparación sin importar mayúsculas (hay usuarios viejos guardados con mayúsculas).
+userSchema.index(
+    { email: 1 },
+    { unique: true, collation: { locale: 'en', strength: 2 }, name: 'email_unique_ci' }
+);
 
-module.exports = mongoose.model('User', userSchema)
+module.exports = mongoose.model('User', userSchema);

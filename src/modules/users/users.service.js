@@ -1,143 +1,92 @@
 'use strict';
 
+const bcrypt = require('bcrypt');
 const UserModel = require('./users.model');
+const LoginAttemptModel = require('./loginAttempt.model');
 const { generateToken } = require('../../services/jwt');
-const { encrypt, comparePassword } = require('../../utils/validate')
+const { AppError } = require('../../utils/http');
 
-exports.registerUser = async (data) => {
-    try {
-        const { name, birthdate, phone, email, password } = data;
-        // validate email already exists
-        const user = await UserModel.findOne({ email });
-        if (user) return {
-            success: false,
-            message: 'Email already exists',
-            status: 409,
-            data: null
-        };
+const CASE_INSENSITIVE = { locale: 'en', strength: 2 };
+const MAX_ATTEMPTS = 5;
+const LOCK_MINUTES = 15;
+const INVALID_CREDENTIALS = 'Correo o contraseña incorrectos.';
 
+// Si el correo no existe igual comparamos contra un hash real, así la respuesta tarda
+// lo mismo y no se puede adivinar qué correos están registrados.
+let dummyHash = null;
+const getDummyHash = async () => (dummyHash ??= await bcrypt.hash('usuario-inexistente', 10));
 
-        //validate phone already exists
-        const phoneUser = await UserModel.findOne({ phone });
-        if (phoneUser) return {
-            success: false,
-            message: 'Phone already exists',
-            status: 409,
-            data: null
-        };
+const normalizeEmail = (email) => String(email).trim().toLowerCase();
+exports.normalizeEmail = normalizeEmail;
 
-        // encrypt password
-        const encryptedPassword = await encrypt(password);
+const findByEmail = (email) => UserModel.findOne({ email: normalizeEmail(email) }).collation(CASE_INSENSITIVE);
 
-        // create user
-        const newUser = new UserModel({
-            name,
-            birthdate,
-            phone,
-            email,
-            password: encryptedPassword
-        });
-
-        // save user
-        await newUser.save();
-
-        // return user
-        return {
-            success: true,
-            message: 'User registered successfully',
-            status: 201,
-            data: newUser
-        };
-    } catch (error) {
-        console.log(error);
-        return error;
+async function assertNotLocked(key) {
+    const attempt = await LoginAttemptModel.findOne({ key });
+    if (attempt && attempt.count >= MAX_ATTEMPTS && attempt.expiresAt > new Date()) {
+        const minutes = Math.max(1, Math.ceil((attempt.expiresAt - Date.now()) / 60000));
+        throw new AppError(
+            429,
+            `Demasiados intentos fallidos. Esperá ${minutes} minuto${minutes === 1 ? '' : 's'} e intentá de nuevo.`
+        );
     }
 }
 
-exports.login = async (data) => {
-    try{
-        const { email, password } = data;
-        // validate email already exists
-        const user = await UserModel.findOne({ email });
-        if (!user) return {
-            success: false,
-            message: 'Email not found',
-            status: 404,
-            data: null
-        };
-
-        // validate password
-        const isMatch = await comparePassword(password, user.password);
-        if (!isMatch) return {
-            success: false,
-            message: 'Invalid password',
-            status: 401,
-            data: null
-        };
-
-        // generate token
-        const token = await generateToken(user);
-        console.log(token);
-
-        // return user
-        return {
-            success: true,
-            message: 'User logged in successfully',
-            status: 200,
-            data: {
-                user,
-                token
-            }
-        };
-    } catch (error) {
-        console.log(error);
-        return error;
-    }
+async function registerFailure(key) {
+    const expiresAt = new Date(Date.now() + LOCK_MINUTES * 60 * 1000);
+    await LoginAttemptModel.updateOne(
+        { key },
+        { $inc: { count: 1 }, $set: { expiresAt } },
+        { upsert: true }
+    );
 }
+
+exports.registerUser = async ({ name, birthdate, phone, email, password }) => {
+    const normalizedEmail = normalizeEmail(email);
+    const phoneNumber = Number(phone);
+
+    if (await findByEmail(normalizedEmail)) {
+        throw new AppError(409, 'Ya existe una cuenta con ese correo.');
+    }
+    if (await UserModel.findOne({ phone: phoneNumber })) {
+        throw new AppError(409, 'Ya existe una cuenta con ese teléfono.');
+    }
+
+    const user = await UserModel.create({
+        name,
+        birthdate,
+        phone: phoneNumber,
+        email: normalizedEmail,
+        password: await bcrypt.hash(password, 10),
+    });
+
+    return { user, token: generateToken(user) };
+};
+
+exports.login = async ({ email, password }) => {
+    const key = `login:${normalizeEmail(email)}`;
+    await assertNotLocked(key);
+
+    const user = await findByEmail(email);
+    const isMatch = await bcrypt.compare(password, user ? user.password : await getDummyHash());
+
+    if (!user || !isMatch) {
+        await registerFailure(key);
+        throw new AppError(401, INVALID_CREDENTIALS);
+    }
+
+    await LoginAttemptModel.deleteOne({ key });
+    return { user, token: generateToken(user) };
+};
 
 exports.getById = async (id) => {
-    try {
-        const user = await UserModel.findById(id);
-        if (!user) return {
-            success: false,
-            message: 'User not found',
-            status: 404,
-            data: null
-        };
-        return {
-            success: true,
-            message: 'User found',
-            status: 200,
-            data: user
-        };
-    } catch (error) {
-        console.log(error);
-        return error;
-    }
-}
+    const user = await UserModel.findById(id);
+    if (!user) throw new AppError(404, 'No se encontró el usuario.');
+    return user;
+};
 
-exports.saveFcmToken = async (id, token) => {
-    try {
-        const user = await UserModel.findByIdAndUpdate(id, { fcmToken: token }, { new: true });
-        if (!user) return {
-            success: false,
-            message: 'User not found',
-            status: 404,
-            data: null
-        };
-        return {
-            success: true,
-            message: 'FCM Token saved successfully',
-            status: 200,
-            data: user
-        };
-    } catch (error) {
-        console.log(error);
-        return {
-            success: false,
-            message: 'Error saving FCM Token',
-            status: 500,
-            data: error
-        };
-    }
-}
+exports.saveFcmToken = async (id, fcmToken) => {
+    const user = await UserModel.findByIdAndUpdate(id, { fcmToken }, { new: true });
+    if (!user) throw new AppError(404, 'No se encontró el usuario.');
+    return user;
+};

@@ -1,24 +1,17 @@
 'use strict';
 
-const UserController = require('./users.controller');
 const express = require('express');
+const UserController = require('./users.controller');
+const schemas = require('./users.schemas');
+const { requireAuth } = require('../../middleware/auth');
+const { validateBody } = require('../../middleware/validate');
+
 const router = express.Router();
-// Tokens
-const { verifyToken } = require('../../middleware/loggedIn');
-// AJV
-const { validateBody } = require('../../middleware/AjvValidator/index');
-const schemaRegisterUser = require('../../middleware/AjvValidator/User/registerUser');
-const schemaLoginUser = require('../../middleware/AjvValidator/User/loginUser');
 
+router.post('/register', validateBody(schemas.registerUser), UserController.createUser);
+router.post('/login', validateBody(schemas.loginUser), UserController.login);
+router.post('/logout', UserController.logout);
+router.get('/profile', requireAuth, UserController.getById);
+router.put('/fcm-token', requireAuth, validateBody(schemas.saveFcmToken), UserController.saveFcmToken);
 
-
-//Rutas 
-router.post('/register', validateBody(schemaRegisterUser), UserController.createUser);
-router.post('/login', validateBody(schemaLoginUser), UserController.login);
-router.get('/profile', verifyToken, UserController.getById);
-router.put('/fcm-token', verifyToken, UserController.saveFcmToken);
-
-
-
-//
 module.exports = router;
