@@ -45,15 +45,15 @@ test('cortes pasados desde una fecha', () => {
     assert.equal(m.cutoffsPassedSince(15, gt('2026-12-16'), gt('2027-03-20')), 3);
 });
 
-test('cuotas: cada corte cobra una cuota; la del ciclo actual todavía no se debe', () => {
+test('cuotas: la primera se cobra al comprar y luego una por corte', () => {
     const plan = { totalInstallments: 10, paidInstallments: 0, amountPerInstallment: 300, totalAmount: 3000, startDate: gt('2026-12-01') };
 
     let s = m.installmentStatus(plan, 15, gt('2026-12-10'));
-    assert.equal(s.pending, 0); // la primera se cobra en el corte del 15
+    assert.equal(s.pending, 1); // la primera ya baja el disponible
     assert.equal(s.remaining, 3000);
 
     s = m.installmentStatus(plan, 15, gt('2026-12-20'));
-    assert.equal(s.pending, 1); // ya la cobró el corte
+    assert.equal(s.pending, 1); // el corte del 15 cobra esa misma primera cuota
 
     s = m.installmentStatus({ ...plan, paidInstallments: 1 }, 15, gt('2026-12-20'));
     assert.equal(s.pending, 0); // pagada
@@ -66,6 +66,17 @@ test('cuotas: caso real (perfumes, corte día 6): solo se debe la del último co
     // Compra el 1 de noviembre guardada sin hora; pagó la del corte del 6 de nov.
     const plan = { totalInstallments: 6, paidInstallments: 1, amountPerInstallment: 174.5, totalAmount: 1047, startDate: new Date('2026-11-01') };
     assert.equal(m.installmentStatus(plan, 6, gt('2026-12-20')).pending, 1);
+});
+
+test('caso real (Visa Gold, corte día 6): disponible igual al del banco', () => {
+    const card = { limitGTQ: 4800, installmentsLimit: 20000, exchangeRate: 7.8, cutoffDay: 6, paymentDay: 1 };
+    const transactions = [{ amount: 1295.63, currency: 'GTQ', isPaid: false }];
+    const installments = [
+        { totalInstallments: 6, paidInstallments: 1, amountPerInstallment: 174.5, totalAmount: 1047, currency: 'GTQ', startDate: new Date('2026-11-01') },
+        { totalInstallments: 10, paidInstallments: 0, amountPerInstallment: 139.7, totalAmount: 1397, currency: 'GTQ', startDate: new Date('2026-12-14') },
+    ];
+    const s = m.summarizeCard(card, transactions, installments, gt('2026-12-20'));
+    assert.equal(s.availableGTQ, 3190.17);
 });
 
 test('fecha guardada sin hora no se corre al día anterior', () => {

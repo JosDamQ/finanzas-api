@@ -105,9 +105,9 @@ const toGTQ = (amount, currency, exchangeRate) =>
 const round2 = (n) => Math.round(n * 100) / 100;
 
 /**
- * Estado de un plan de cuotas.
- * - Cada corte desde la compra cobra una cuota: cuotas cobradas = cortes pasados.
- *   La del ciclo actual todavía no se debe (se cobra en el próximo corte).
+ * Estado de un plan de cuotas (como lo cobra el banco):
+ * - La primera cuota se cobra desde la compra (ya baja el disponible).
+ * - Después, cada corte cobra la siguiente: cuotas cobradas = máx(1, cortes pasados).
  * - Pendientes = cobradas − pagadas. Esas ocupan el disponible normal hasta marcarlas pagadas.
  */
 function installmentStatus(installment, cutoffDay, now = new Date()) {
@@ -118,7 +118,7 @@ function installmentStatus(installment, cutoffDay, now = new Date()) {
 
     const expected = Math.min(
         total,
-        cutoffsPassedSince(cutoffDay, installment.startDate || now, now)
+        Math.max(1, cutoffsPassedSince(cutoffDay, installment.startDate || now, now))
     );
     const pending = isActive ? Math.max(0, expected - paid) : 0;
     const remaining = Math.max(0, (installment.totalAmount || 0) - paid * perInstallment);
