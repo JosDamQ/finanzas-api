@@ -70,10 +70,35 @@ test('resumen de presupuesto (puro): quincenas, renglones, sin presupuestar y li
     assert.equal(second.freeToSpend, 2200);
 });
 
+test('resumen: pagar menos de lo planeado libera la diferencia; pagar más la resta', () => {
+    const budget = { _id: 'b', month: 1, year: 2027, type: 'monthly', sections: [{ title: 'Mes', income: 1000, savings: 0, expenses: [
+        { _id: 'a', name: 'Internet', amount: 300, isPaid: true },
+        { _id: 'b', name: 'Luz', amount: 200, isPaid: true },
+    ] }] };
+    const movements = [
+        { type: 'expense', amount: 280, currency: 'GTQ', category: 'otros', date: gt('2027-01-05'), budgetLink: { expense: 'a' } },
+        { type: 'expense', amount: 230, currency: 'GTQ', category: 'otros', date: gt('2027-01-06'), budgetLink: { expense: 'b' } },
+    ];
+    const s = summarizeBudget(budget, movements);
+    assert.equal(s.sections[0].freeToSpend, 1000 - 280 - 230);
+});
+
 test('flujo Fase 2 completo', async (t) => {
     const agent = request.agent(app);
     await agent.post('/api/v1/users/register').send({ name: 'Yo', birthdate: '2004-01-01', phone: 55557777, email: 'fase2@correo.com', password: 'clave-segura' });
     const card = (await agent.post('/api/v1/credit-cards').send({ name: 'Gold BI', alias: 'gold', limitGTQ: 5000, cutoffDay: 15, paymentDay: 5 })).body.data;
+
+    await t.test('tipo de tarjeta: Visa/Mastercard/Amex o sin elegir', async () => {
+        assert.equal(card.network, null, 'sin tipo queda null');
+        let res = await agent.patch(`/api/v1/credit-cards/${card._id}`).send({ network: 'visa' });
+        assert.equal(res.status, 200, res.body.message);
+        assert.equal(res.body.data.network, 'visa');
+        res = await agent.patch(`/api/v1/credit-cards/${card._id}`).send({ network: 'diners' });
+        assert.equal(res.status, 400);
+        res = await agent.post('/api/v1/credit-cards').send({ name: 'Amex', network: 'amex', limitGTQ: 1000, cutoffDay: 1, paymentDay: 20 });
+        assert.equal(res.body.data.network, 'amex');
+        await agent.delete(`/api/v1/credit-cards/${res.body.data._id}`);
+    });
 
     await t.test('categorías: base + propias', async () => {
         let res = await agent.get('/api/v1/categories');
@@ -151,6 +176,17 @@ test('flujo Fase 2 completo', async (t) => {
         res = await request(app).post('/api/v1/capture/text').set('X-Api-Key', key).send({ text: 'almuerzo' });
         assert.equal(res.status, 400);
         assert.match(res.body.message, /monto/);
+    });
+
+    await t.test('interpretar sin guardar', async () => {
+        const before = (await agent.get('/api/v1/movements')).body.data.total;
+        const res = await agent.post('/api/v1/capture/parse').send({ text: 'ayer 45 almuerzo con la gold' });
+        assert.equal(res.status, 200, res.body.message);
+        assert.equal(res.body.data.amount, 45);
+        assert.equal(res.body.data.category, 'comida');
+        assert.equal(res.body.data.card, card._id);
+        assert.match(res.body.data.date, /^\d{4}-\d{2}-\d{2}$/);
+        assert.equal((await agent.get('/api/v1/movements')).body.data.total, before);
     });
 
     await t.test('Apple Pay: tarjeta por alias y comercio conocido', async () => {
