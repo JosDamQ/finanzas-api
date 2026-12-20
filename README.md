@@ -27,6 +27,10 @@ src/modules/creditCards  tarjetas, transacciones, cuotas; cardMath.js = cálculo
 src/modules/passkeys     Face ID (WebAuthn)
 src/modules/notifications Web Push (VAPID)
 src/modules/jobs         job diario: recordatorios de pago y presupuesto del mes
+src/modules/movements    gastos/ingresos (colección transactions extendida), bandeja por revisar
+src/modules/categories   categorías base + propias, aprendizaje comercio → categoría
+src/modules/capture      parser en español y endpoints para Atajos
+src/modules/apiKeys      llaves personales
 src/services/            jwt (sesión 15 días), adaptadores de webauthn y web-push
 test/                    unit + HTTP + punta a punta
 ```
@@ -55,5 +59,12 @@ test/                    unit + HTTP + punta a punta
 | GET | `/notifications/public-key`, `/notifications/status` | Web Push |
 | POST | `/notifications/subscribe` · `/unsubscribe` · `/test` | |
 | GET | `/cron/daily` | solo Vercel Cron (`Authorization: Bearer CRON_SECRET`) |
+| GET/POST | `/movements` | filtros: `from`, `to`, `category`, `paymentMethod`, `card`, `status`, `type`, `q`, `page`, `limit` |
+| GET/PATCH/DELETE | `/movements/:id` · POST `/movements/:id/confirm` · GET `/movements/review-count` | bandeja "por revisar" |
+| GET/POST · PATCH/DELETE | `/categories` · `/categories/:key` | base + propias |
+| GET/POST · DELETE | `/api-keys` · `/api-keys/:id` | llaves para Atajos |
+| POST | `/capture/text` · `/capture/apple-pay` · GET `/capture/remaining` | llave personal o sesión ([guía](docs/ATAJOS.md)) |
+| GET | `/budgets/:id/summary` · `/budgets/current/summary` | planeado vs. real |
+| POST | `/budgets/:id/expenses/:expenseId/pay` · `/unpay` | crea/borra el movimiento ligado |
 
 Autenticación: cookie `session` (front web) o `Authorization: Bearer <token>` (app Flutter vieja, durante la transición).

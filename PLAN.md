@@ -121,16 +121,18 @@ iPhone (web instalada en pantalla de inicio)
 
 ---
 
-## Fase 2 — Back: registrar gastos sin esfuerzo
+## Fase 2 — Back: registrar gastos sin esfuerzo ✅
+
+> Pendiente de verificar con el iPhone real: nombres exactos de las variables de Wallet en Atajos y que lleguen los 3 datos.
 
 ### 2.1 Movimientos generales
-- [ ] Colección `movements`: tipo (gasto/ingreso), monto, moneda, fecha, comercio, descripción, categoría, **forma de pago** (efectivo / débito / tarjeta + cuál), **origen** y estado (confirmado / por revisar).
-- [ ] El **origen se llena solo** según por dónde entró: `manual` (desde la app), `apple_pay` (automatización de Wallet), `voz` (Atajo de dictado), `atajo` (otros Atajos). El usuario nunca lo escoge.
-- [ ] Script que **copia** las transacciones de tarjeta existentes a `movements` (con respaldo antes).
-- [ ] El cálculo de deuda de tarjetas lee los movimientos con forma de pago = tarjeta.
+- [x] Movimientos = la colección `transactions` de siempre **extendida** (decisión: en vez de crear `movements` y copiar, se agregaron campos opcionales; así la app de Flutter sigue funcionando y no hace falta migrar). Campos nuevos: tipo, comercio, categoría, **forma de pago** (`credit_card`/`debit`/`cash`/`transfer`), origen, estado, `budgetLink`, `raw`. Documentos viejos = compra con tarjeta.
+- [x] El **origen se llena solo** según por dónde entró: `manual`, `apple_pay`, `voice`, `shortcut`, `budget` (al pagar un renglón del presupuesto). El usuario nunca lo escoge.
+- [x] ~~Script que copia transacciones a `movements`~~: ya no hace falta (ver arriba).
+- [x] El cálculo de deuda de tarjetas lee los movimientos con tarjeta (los ingresos a la tarjeta = reembolsos, restan).
 
 ### 2.2 Categorías
-- [ ] Lista base (comida, transporte, servicios, entretenimiento, salud, compras, etc.) + personalizadas, con ícono y color.
+- [x] Lista base en código (`categories.defaults.js`, con palabras clave para el parser) + personalizadas por usuario (`/api/v1/categories`). Al borrar una propia, sus movimientos pasan a "otros".
 
 ### 2.3 Presupuesto conectado a lo real
 Cómo funciona:
@@ -142,28 +144,28 @@ Cómo funciona:
 - Pagos fijos (Internet, Spotify): al marcarlos "pagado" en el presupuesto se crea el movimiento solo, para no registrarlo dos veces.
 
 Tareas:
-- [ ] Campo categoría en renglones del presupuesto (aditivo).
-- [ ] Endpoint de resumen planeado vs. real por presupuesto/sección/renglón.
-- [ ] Marcar pagado → crea movimiento.
+- [x] Los renglones del presupuesto ya tenían `category`; se usa para cruzar con los movimientos ("General"/"otros" = sin categoría, solo se ligan por pago directo).
+- [x] `GET /budgets/:id/summary` y `GET /budgets/current/summary`: por renglón planeado/gastado/restante, por sección ingreso recibido, sin presupuestar por categoría y **libre para gastar** = ingreso − ahorro − Σ máx(planeado, gastado) − sin presupuestar. Un renglón marcado pagado sin movimiento cuenta lo planeado (compatibilidad).
+- [x] `POST /budgets/:id/expenses/:expenseId/pay` (forma de pago, tarjeta, monto opcionales) crea el movimiento ligado; `/unpay` lo borra. El front nuevo debe usar estos endpoints, no el PUT.
 
 ### 2.4 La app aprende
-- [ ] Reglas por usuario comercio → categoría; se actualizan cuando el usuario corrige una categoría.
+- [x] Reglas por usuario comercio/descripción corta → categoría + forma de pago + tarjeta (`merchantrules`). Se aprenden al crear/confirmar/corregir un movimiento.
 
 ### 2.5 Parser en español (sin IA)
-- [ ] Entender frases como "45 almuerzo gold", "gasté 120 de gasolina en efectivo", "20 dólares spotify": monto, moneda, forma de pago (por nombre/alias de tarjeta), categoría (palabras clave + reglas aprendidas), descripción.
-- [ ] Muchos tests con frases reales.
+- [x] `src/modules/capture/parser.js`: monto ("1,200", "45,50", "3 mil", Q/$), moneda, fecha (ayer/antier), forma de pago y tarjeta por nombre/alias, categoría (aprendido > palabras clave, gana la frase más larga), ingreso vs. gasto, descripción limpia.
+- [x] 17 casos en `test/parser.test.js`. Agregar ahí cualquier frase real que falle.
 
 ### 2.6 Captura rápida
-- [ ] `POST /api/capture` autenticado con **llave personal** (generar/revocar desde Ajustes; se guarda hasheada).
-- [ ] Acepta datos estructurados (Apple Pay: monto, comercio, tarjeta) o texto libre (voz).
+- [x] `POST /api/v1/capture/text` (voz/texto), `POST /api/v1/capture/apple-pay` (monto/comercio/tarjeta de Wallet) y `GET /api/v1/capture/remaining` ("¿cuánto me queda?"). Autenticados con llave personal (`X-Api-Key` o `Bearer fin_…`) o con sesión.
+- [x] Llaves personales en `/api/v1/api-keys` (máx. 10, se guardan con hash SHA-256, la completa se ve una vez). Queda "por revisar" si no reconoce la categoría o la tarjeta de crédito; si no, se confirma sola.
 
 ### 2.7 Bandeja "Por revisar"
-- [ ] Lo que entra automático queda "por revisar"; endpoints para confirmar/editar.
+- [x] `GET /movements?status=review`, `GET /movements/review-count`, `POST /movements/:id/confirm` (con correcciones).
 
 ### 2.8 Atajos de iOS (guía para armarlos)
-- [ ] Automatización de Wallet → cada pago con Apple Pay se manda a `/api/capture`. (Solo detecta pagos con Apple Pay, no con la tarjeta física.)
-- [ ] "Registrar gasto": Dictar texto → `/api/capture`. Asignar a doble toque atrás y Siri.
-- [ ] "¿Cuánto me queda?": Siri lee el disponible del presupuesto.
+- [x] Guía paso a paso en [`docs/ATAJOS.md`](docs/ATAJOS.md): automatización de Wallet → `/capture/apple-pay`. (Solo detecta pagos con Apple Pay.)
+- [x] "Registrar gasto": Dictar texto → `/capture/text`, con doble toque atrás y Siri.
+- [x] "¿Cuánto me queda?" → `/capture/remaining`.
 
 ---
 
@@ -212,8 +214,12 @@ Pasos que **solo el dueño** puede hacer están marcados con 👤.
 - **Push en el front:** el service worker recibe `{ title, body, url, tag, type }` y al tocar la notificación abre `url`.
 - **Tests:** `pnpm test`. `test/e2e.test.js` usa `mongodb-memory-server` (Mongo temporal), nunca la base real.
 
+- **Movimientos y tarjetas**: `paymentMethod` vacío en documentos viejos = `credit_card`. Los gastos capturados con tarjeta **no** se bloquean por límite (ya pasaron); la ruta vieja `POST /credit-cards/:id/transactions` sí valida el disponible.
+- **Fechas de movimientos**: un `date` tipo `AAAA-MM-DD` se guarda a mediodía de Guatemala para que no cambie de día.
+
 ## Bitácora
 
 - **2026-12-20** — Análisis completo del código viejo y plan aprobado. Creados `finanzas/api` (desde `main` de finanzas-back) y `finanzas/web` (plantilla Vite React TS), ambos privados en GitHub.
 - **2026-12-20** — Fase 1 avanzada: 1.1 errores, 1.2 sesión (sin passkeys aún), 1.4 tarjetas (cálculo único por ciclo, alertas una vez por ciclo, editar tarjeta/transacción/cuota, deshacer pago de cuota), 1.7 adaptación a Vercel (falta verificar en deploy), 1.8 limpieza + 41 tests pasando. Pendiente de Fase 1: 1.3 passkeys, 1.5 Web Push, 1.6 Vercel Cron.
 - **2026-12-20** — **Fase 1 terminada en código**: passkeys (Face ID), Web Push (sin Firebase), job diario con Vercel Cron. 45 tests pasando. Repos `finanzas-api` y `finanzas-web` ahora públicos. Commits solo con el nombre del dueño (sin Co-Authored-By). Falta verificar en el primer deploy (Fase 4): que Vercel use `index.js`, conexión real a Atlas, Face ID y push desde el iPhone. Nada se ha probado aún contra la base real.
+- **2026-12-20** — **Fase 2 terminada (back)**: movimientos (extendiendo `transactions`), categorías + aprendizaje, parser en español, captura con llave personal (texto, Apple Pay, "cuánto me queda"), bandeja por revisar, presupuesto vs. real y pagar renglones, guía de Atajos. 74 tests pasando. Siguiente: Fase 3 (front React), empezando por el diseño para aprobar.
