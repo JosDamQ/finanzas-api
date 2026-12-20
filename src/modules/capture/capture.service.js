@@ -121,21 +121,31 @@ exports.captureApplePay = async (userId, { amount, merchant, card: cardName, cur
 
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
-/** "¿Cuánto me queda?" para Siri: texto corto con lo libre de la quincena/mes actual. */
-exports.remainingText = async (userId) => {
-    const budgets = require('../budgets/budgets.service');
-    const summary = await budgets.getCurrentSummary(userId);
-    if (!summary) return { message: 'No tenés presupuesto para este mes. Crealo en la app.', summary: null };
+/**
+ * "¿Cuánto me queda?" para Siri. Igual que la app vieja: el presupuesto va aparte de los gastos.
+ * Pisto para gastar = ingreso − renglones planeados − ahorro, de la quincena (o mes) actual.
+ */
+exports.remainingText = async (userId, now = new Date()) => {
+    const BudgetModel = require('../budgets/budgets.model');
+    const { sectionIndexFor } = require('../budgets/budgetSummary');
+    const { localDay } = require('../creditCards/cardMath');
+    const today = localDay(now);
+    const budget = await BudgetModel.findOne({ user: userId, month: today.m + 1, year: today.y }).lean();
+    if (!budget || !budget.sections?.length) return { message: 'No tenés presupuesto para este mes. Crealo en la app.', summary: null };
 
-    const section = summary.sections[summary.currentSection];
+    const index = Math.min(sectionIndexFor(budget, today.d), budget.sections.length - 1);
+    const section = budget.sections[index];
+    const planned = section.expenses.reduce((a, e) => a + (Number(e.amount) || 0), 0);
+    const toSpend = (Number(section.income) || 0) - planned - (Number(section.savings) || 0);
+    const pending = section.expenses.filter((e) => !e.isPaid);
+    const pendingTotal = pending.reduce((a, e) => a + (Number(e.amount) || 0), 0);
     const where =
-        summary.type === 'bi-weekly' && summary.sections.length >= 2
-            ? `la ${summary.currentSection === 0 ? 'primera' : 'segunda'} quincena de ${MONTHS[summary.month - 1]}`
-            : MONTHS[summary.month - 1];
-    const free = section.freeToSpend;
-    const message =
-        free >= 0
-            ? `Te quedan ${formatMoney(free, 'GTQ')} libres para ${where}. Llevás ${formatMoney(section.spent + section.unbudgeted, 'GTQ')} gastado.`
-            : `Te pasaste por ${formatMoney(-free, 'GTQ')} en ${where}.`;
-    return { message, summary: { freeToSpend: free, spent: section.spent, unbudgeted: section.unbudgeted, section: section.title } };
+        budget.type === 'bi-weekly' && budget.sections.length >= 2
+            ? `la ${index === 0 ? 'primera' : 'segunda'} quincena de ${MONTHS[budget.month - 1]}`
+            : MONTHS[budget.month - 1];
+    const pendingText = pending.length
+        ? ` Te falta pagar ${pending.length} ${pending.length === 1 ? 'cosa' : 'cosas'}: ${formatMoney(pendingTotal, 'GTQ')}.`
+        : ' Ya pagaste todo lo del presupuesto.';
+    const message = `Para ${where} tenés ${formatMoney(toSpend, 'GTQ')} de pisto para gastar.${pendingText}`;
+    return { message, summary: { toSpend, planned, savings: section.savings, pending: pending.length, pendingTotal, section: section.title } };
 };

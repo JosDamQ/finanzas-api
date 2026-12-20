@@ -284,7 +284,7 @@ test('flujo Fase 2 completo', async (t) => {
         assert.equal(section.freeToSpend, 5000 - 1000 - 1000 - 300 - 80);
 
         res = await request(app).get('/api/v1/capture/remaining').set('X-Api-Key', key);
-        assert.match(res.body.message, /^Te quedan Q2,620\.00 libres/);
+        assert.match(res.body.message, /tenés Q2,700\.00 de pisto para gastar\. Te falta pagar 1 cosa: Q1,000\.00\./, 'como la app vieja: no cuenta los gastos sueltos');
 
         res = await agent.post(`/api/v1/budgets/${budget._id}/expenses/${internet._id}/unpay`);
         assert.equal(res.status, 200);
