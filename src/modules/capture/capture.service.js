@@ -13,10 +13,12 @@ const formatMoney = (amount, currency) =>
 async function loadContext(userId) {
     const [cards, cats, rules] = await Promise.all([
         CreditCardModel.find({ user: userId }, 'name alias'),
-        categories.list(userId),
+        categories.listForCapture(userId),
         categories.rulesFor(userId),
     ]);
-    return { cards, categories: cats, rules };
+    // Lo aprendido de una categoría eliminada ya no aplica.
+    const active = new Set(cats.map((c) => c.key));
+    return { cards, categories: cats, rules: rules.filter((r) => active.has(r.category)) };
 }
 
 /** Texto corto para que el Atajo lo muestre o Siri lo lea. */

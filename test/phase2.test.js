@@ -108,8 +108,64 @@ test('flujo Fase 2 completo', async (t) => {
         assert.equal(res.body.data.key, 'futbol');
         res = await agent.post('/api/v1/categories').send({ name: 'futbol' });
         assert.equal(res.status, 409);
-        res = await agent.delete('/api/v1/categories/comida');
+        res = await agent.delete('/api/v1/categories/otros');
         assert.equal(res.status, 400);
+    });
+
+    await t.test('categorías: editar, eliminar y restaurar (también las base)', async () => {
+        const agent = request.agent(app);
+        await agent.post('/api/v1/users/register').send({ name: 'Cat', birthdate: '2004-01-01', phone: 55551313, email: 'cat@correo.com', password: 'clave-segura' });
+        const find = async (key) => (await agent.get('/api/v1/categories')).body.data.find((c) => c.key === key);
+        const parse = async (text) => (await agent.post('/api/v1/capture/parse').send({ text })).body.data;
+
+        // Editar una base conserva lo demás (color, palabras clave)
+        let res = await agent.patch('/api/v1/categories/comida').send({ name: 'Restaurantes', icon: '🍽️' });
+        assert.equal(res.status, 200, res.body.message);
+        let cat = await find('comida');
+        assert.deepEqual([cat.name, cat.icon, cat.color, cat.isDefault, cat.hidden], ['Restaurantes', '🍽️', '#F97316', true, false]);
+        assert.equal((await parse('45 almuerzo')).category, 'comida');
+
+        // "Comida" quedó libre: una nueva no pisa la renombrada
+        res = await agent.post('/api/v1/categories').send({ name: 'Comida' });
+        assert.equal(res.body.data.key, 'comida_2');
+        res = await agent.patch('/api/v1/categories/super').send({ name: 'restaurantes' });
+        assert.equal(res.status, 409);
+
+        // Eliminar una base: el movimiento viejo no cambia, se puede editar y ya no se adivina (ni por lo aprendido)
+        const mov = (await agent.post('/api/v1/movements').send({ amount: 90, description: 'Veterinario', category: 'mascotas', paymentMethod: 'cash' })).body.data;
+        assert.equal((await parse('90 veterinario')).category, 'mascotas');
+        res = await agent.delete('/api/v1/categories/mascotas');
+        assert.equal(res.status, 200, res.body.message);
+        assert.equal((await find('mascotas')).hidden, true);
+        assert.equal((await parse('90 veterinario')).category, 'otros');
+        res = await agent.patch(`/api/v1/movements/${mov._id}`).send({ amount: 95, category: 'mascotas' });
+        assert.equal(res.status, 200, res.body.message);
+        assert.equal(res.body.data.category, 'mascotas');
+
+        // Restaurar
+        res = await agent.post('/api/v1/categories/mascotas/restore');
+        assert.equal(res.status, 200, res.body.message);
+        assert.equal((await find('mascotas')).hidden, false);
+        assert.equal((await parse('90 veterinario')).category, 'mascotas');
+
+        // Propia: se reconoce por su nombre; sin uso se borra, con uso se guarda y revive al crearla de nuevo
+        await agent.post('/api/v1/categories').send({ name: 'Fútbol', icon: '⚽' });
+        assert.equal((await parse('50 futbol')).category, 'futbol');
+        await agent.delete('/api/v1/categories/futbol');
+        assert.equal(await find('futbol'), undefined);
+        await agent.post('/api/v1/categories').send({ name: 'Fútbol', icon: '⚽' });
+        await agent.post('/api/v1/movements').send({ amount: 50, description: 'Cancha', category: 'futbol', paymentMethod: 'cash' });
+        await agent.delete('/api/v1/categories/futbol');
+        assert.equal((await find('futbol')).hidden, true);
+        res = await agent.post('/api/v1/categories').send({ name: 'Futbol', icon: '🥅' });
+        assert.deepEqual([res.body.data.key, res.body.data.icon, res.body.data.hidden], ['futbol', '🥅', false]);
+
+        // Sin "Ingreso extra", un ingreso sin categoría cae en Otros
+        await agent.delete('/api/v1/categories/ingreso_extra');
+        const income = await parse('me pagaron 500');
+        assert.deepEqual([income.type, income.category], ['income', 'otros']);
+
+        assert.equal((await agent.delete('/api/v1/categories/no_existe')).status, 404);
     });
 
     let cashId;
@@ -243,7 +299,7 @@ test('flujo Fase 2 completo', async (t) => {
         res = await agent.delete('/api/v1/categories/futbol');
         assert.equal(res.status, 200);
         res = await agent.get(`/api/v1/movements/${cashId}`);
-        assert.equal(res.body.data.category, 'otros', 'al borrar la categoría pasa a Otros');
+        assert.equal(res.body.data.category, 'futbol', 'al eliminar la categoría, sus movimientos no cambian');
         res = await agent.delete(`/api/v1/movements/${cashId}`);
         assert.equal(res.status, 200);
     });

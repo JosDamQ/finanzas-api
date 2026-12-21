@@ -27,8 +27,14 @@ router.delete(
     '/:key',
     asyncHandler(async (req, res) => {
         await service.remove(req.user.id, req.params.key);
-        send(res, 200, 'Categoría eliminada. Sus movimientos pasaron a "Otros".');
+        send(res, 200, 'Categoría eliminada.');
     })
+);
+router.post(
+    '/:key/restore',
+    asyncHandler(async (req, res) =>
+        send(res, 200, 'Categoría restaurada.', await service.restore(req.user.id, req.params.key))
+    )
 );
 
 module.exports = router;

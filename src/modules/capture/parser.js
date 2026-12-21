@@ -239,7 +239,8 @@ function parseExpense(text, ctx = {}) {
         }
     }
 
-    const categoryKey = category ? category.key : type === 'income' ? 'ingreso_extra' : 'otros';
+    const hasExtraIncome = (ctx.categories || []).some((c) => c.key === 'ingreso_extra');
+    const categoryKey = category ? category.key : type === 'income' && hasExtraIncome ? 'ingreso_extra' : 'otros';
     const categoryDef = (ctx.categories || []).find((c) => c.key === categoryKey);
     const description = buildDescription(tokens) || (categoryDef ? categoryDef.name : 'Gasto');
 
