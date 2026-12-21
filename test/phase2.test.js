@@ -312,6 +312,8 @@ test('flujo Fase 2 completo', async (t) => {
         let res = await ask('cuánto me queda en la gold');
         assert.equal(res.status, 200, res.body.message);
         assert.match(res.body.message, /^Tu Visa BI Gold tiene Q4,700\.00 disponibles de Q4,800\.00/);
+        assert.match(res.body.message, /te toca pagar Q[\d,.]+\.|no te toca pagar nada\./);
+        assert.ok(res.body.data.card.statement.dueDate);
 
         res = await ask('cuotas de la gold');
         assert.match(res.body.message, /^En cuotas de tu Visa BI Gold debés Q1,000\.00: licuadora, faltan Q1,000\.00 \(0 de 10\)\. Te toca pagar Q100\.00/);

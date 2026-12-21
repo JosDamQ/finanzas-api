@@ -198,13 +198,17 @@ test('cron diario: protegido, crea el presupuesto del mes y no corre dos veces',
         type: 'bi-weekly',
         sections: [{ title: 'Primera Quincena', income: 700, expenses: [{ name: 'Internet', amount: 100, isPaid: true }] }],
     });
-    await agent.post('/api/v1/credit-cards').send({ name: 'Visa', limitGTQ: 1000, cutoffDay: 20, paymentDay: 4 });
+    const visa = (await agent.post('/api/v1/credit-cards').send({ name: 'Visa', limitGTQ: 1000, cutoffDay: 20, paymentDay: 4 })).body.data;
+    // Sin deuda de ese corte no avisa; con una compra antes del corte (20 dic) sí, con el monto.
+    await agent.post('/api/v1/credit-cards').send({ name: 'Vacía', limitGTQ: 1000, cutoffDay: 20, paymentDay: 4 });
+    await agent.post(`/api/v1/credit-cards/${visa._id}/transactions`).send({ description: 'Súper', amount: 250, currency: 'GTQ', date: '2026-12-10' });
+    await agent.post(`/api/v1/credit-cards/${visa._id}/transactions`).send({ description: 'Después del corte', amount: 80, currency: 'GTQ', date: '2026-12-22' });
 
     // 1 de enero, 9:00 a. m. en Guatemala
     const firstOfJanuary = new Date('2027-01-01T09:00:00-06:00');
     const result = await jobs.runDaily(firstOfJanuary);
     assert.equal(result.budgetsCreated >= 1, true);
-    assert.equal(result.paymentReminders >= 1, true, 'la Visa vence el 4 (en 3 días)');
+    assert.equal(result.paymentReminders, 1, 'solo la Visa (la vacía no debe nada)');
 
     res = await agent.get('/api/v1/budgets?year=2027');
     assert.equal(res.body.data.length, 1);
@@ -213,7 +217,8 @@ test('cron diario: protegido, crea el presupuesto del mes y no corre dos veces',
 
     const cronPushes = sentPushes.filter((p) => p.endpoint === 'https://push/cron').map((p) => p.payload);
     assert.ok(cronPushes.some((p) => p.title === 'Tu presupuesto de enero ya está listo'));
-    assert.ok(cronPushes.some((p) => p.body.includes('vence en 3 días')));
+    assert.ok(cronPushes.some((p) => p.body === 'El pago de tu tarjeta "Visa" vence en 3 días: Q250.00.'));
+    assert.ok(!cronPushes.some((p) => p.body.includes('Vacía')));
 
     const again = await jobs.runDaily(firstOfJanuary);
     assert.equal(again.skipped, true);
@@ -222,7 +227,7 @@ test('cron diario: protegido, crea el presupuesto del mes y no corre dos veces',
     const paymentDay = await jobs.runDaily(new Date('2027-01-04T09:00:00-06:00'));
     assert.equal(paymentDay.budgetsCreated, 0);
     const last = sentPushes.filter((p) => p.endpoint === 'https://push/cron').at(-1).payload;
-    assert.match(last.body, /Hoy vence/);
+    assert.match(last.body, /Hoy vence el pago de tu tarjeta "Visa": Q250\.00/);
 
     // Por el endpoint con el secreto correcto
     res = await request(app).get('/api/v1/cron/daily').set('Authorization', 'Bearer secreto-del-cron');

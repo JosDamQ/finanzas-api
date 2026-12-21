@@ -5,7 +5,7 @@ const TransactionModel = require('./models/transaction.model');
 const InstallmentModel = require('./models/installment.model');
 const notifications = require('../notifications/notifications.service');
 const { AppError } = require('../../utils/http');
-const { summarizeCard, installmentStatus, alertLevel, getCurrentCycle, toGTQ, round2 } = require('./cardMath');
+const { summarizeCard, summarizeCardWithStatement, installmentStatus, alertLevel, getCurrentCycle, toGTQ, round2 } = require('./cardMath');
 
 const DEFAULT_EXCHANGE_RATE = 8;
 const CARD_NOT_FOUND = 'No se encontró la tarjeta.';
@@ -31,7 +31,7 @@ async function loadDebts(cardId) {
 }
 
 function withSummary(card, transactions, installments) {
-    return { ...card.toObject({ virtuals: true }), ...summarizeCard(card, transactions, installments) };
+    return { ...card.toObject({ virtuals: true }), ...summarizeCardWithStatement(card, transactions, installments) };
 }
 
 function withInstallmentStatus(installment, card) {

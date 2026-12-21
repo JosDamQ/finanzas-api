@@ -186,9 +186,14 @@ exports.cardText = async (userId, text = '') => {
 
     if (!wantsInstallments) {
         const pct = Math.round((card.usageRatio || 0) * 100);
+        const st = card.statement;
+        const toPay = st.amountGTQ > 0
+            ? ` El ${dayText(st.dueDate)} te toca pagar ${formatMoney(st.amountGTQ, 'GTQ')}.`
+            : ` El ${dayText(st.dueDate)} no te toca pagar nada.`;
+        const next = st.nextAmountGTQ > 0 ? ` Lo de después del corte, ${formatMoney(st.nextAmountGTQ, 'GTQ')}, va para el ${dayText(st.nextDueDate)}.` : '';
         return {
-            message: `Tu ${card.name} tiene ${formatMoney(card.availableGTQ, 'GTQ')} disponibles de ${formatMoney(card.limitGTQ, 'GTQ')}. Llevás ${pct}% usado y pagás el ${dayText(card.nextPaymentDate)}.`,
-            card: { id: String(card._id), name: card.name, availableGTQ: card.availableGTQ, limitGTQ: card.limitGTQ, usageRatio: card.usageRatio, nextPaymentDate: card.nextPaymentDate },
+            message: `Tu ${card.name} tiene ${formatMoney(card.availableGTQ, 'GTQ')} disponibles de ${formatMoney(card.limitGTQ, 'GTQ')}. Llevás ${pct}% usado.${toPay}${next}`,
+            card: { id: String(card._id), name: card.name, availableGTQ: card.availableGTQ, limitGTQ: card.limitGTQ, usageRatio: card.usageRatio, nextPaymentDate: card.nextPaymentDate, statement: st },
         };
     }
 

@@ -120,3 +120,44 @@ test('nivel de alerta', () => {
     assert.equal(m.alertLevel(0.89), 50);
     assert.equal(m.alertLevel(0.9), 90);
 });
+
+test('estado de cuenta: lo comprado después del corte va para el pago siguiente', () => {
+    const card = { limitGTQ: 5000, exchangeRate: 8, cutoffDay: 3, paymentDay: 26 };
+    const tx = [
+        { amount: 100, currency: 'GTQ', date: new Date('2027-01-02') },
+        { amount: 50, currency: 'GTQ', date: new Date('2027-01-04') },
+    ];
+    let s = m.summarizeCardWithStatement(card, tx, [], gt('2027-01-10')).statement;
+    assert.equal(s.dueDate, '2027-01-26');
+    assert.equal(s.cutoffDate, '2027-01-03');
+    assert.equal(s.closed, true);
+    assert.equal(s.amountGTQ, 100);
+    assert.equal(s.nextAmountGTQ, 50);
+    assert.equal(s.nextDueDate, '2027-02-26');
+
+    // Antes del corte: el corte todavía no cierra y lo del 2 ya va para el 26.
+    s = m.summarizeCardWithStatement(card, tx.slice(0, 1), [], gt('2027-01-02')).statement;
+    assert.equal(s.closed, false);
+    assert.equal(s.amountGTQ, 100);
+
+    // Pasada la fecha de pago, lo que no pagaste sigue contando para el siguiente pago.
+    s = m.summarizeCardWithStatement(card, tx, [], gt('2027-01-28')).statement;
+    assert.equal(s.dueDate, '2027-02-26');
+    assert.equal(s.cutoffDate, '2027-02-03');
+    assert.equal(s.amountGTQ, 150);
+});
+
+test('estado de cuenta: corte 6 y pago 1 del mes siguiente, con cuotas', () => {
+    const card = { limitGTQ: 4800, exchangeRate: 7.8, cutoffDay: 6, paymentDay: 1 };
+    const tx = [{ amount: 1295.63, currency: 'GTQ', date: new Date('2026-12-10') }];
+    const installments = [
+        { totalInstallments: 6, paidInstallments: 1, amountPerInstallment: 174.5, totalAmount: 1047, currency: 'GTQ', startDate: new Date('2026-11-01') },
+        { totalInstallments: 10, paidInstallments: 0, amountPerInstallment: 139.7, totalAmount: 1397, currency: 'GTQ', startDate: new Date('2026-12-14') },
+    ];
+    const s = m.summarizeCardWithStatement(card, tx, installments, gt('2026-12-20')).statement;
+    assert.equal(s.dueDate, '2027-01-01');
+    assert.equal(s.cutoffDate, '2026-12-06');
+    assert.equal(s.amountGTQ, 174.5); // solo la cuota de perfumes que cobró el corte del 6
+    assert.equal(s.nextAmountGTQ, 1435.33); // medicina + licuadora: para el pago del 1 de febrero
+    assert.equal(s.nextDueDate, '2027-02-01');
+});

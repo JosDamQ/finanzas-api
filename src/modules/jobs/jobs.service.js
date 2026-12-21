@@ -6,29 +6,44 @@ const CreditCardModel = require('../creditCards/models/creditCard.model');
 const UserModel = require('../users/users.model');
 const notifications = require('../notifications/notifications.service');
 const { cloneSections } = require('../budgets/budgets.service');
-const { localDay, getNextPaymentDate } = require('../creditCards/cardMath');
+const TransactionModel = require('../creditCards/models/transaction.model');
+const InstallmentModel = require('../creditCards/models/installment.model');
+const { localDay, getNextPaymentDate, statementSummary } = require('../creditCards/cardMath');
+
+const formatQ = (n) => `Q${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const isoDate = ({ y, m, d }) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
-/** Recordatorios de pago: el mismo día y 3 días antes. */
+/**
+ * Recordatorios de pago: el mismo día y 3 días antes, con lo que toca pagar
+ * (solo lo de hasta el corte de ese pago). Si no se debe nada de ese corte, no avisa.
+ */
 async function sendPaymentReminders(now) {
     const today = isoDate(localDay(now));
     const inThreeDaysDate = new Date(now.getTime() + 3 * DAY_MS);
     const inThreeDays = isoDate(localDay(inThreeDaysDate));
 
-    const cards = await CreditCardModel.find({}, 'user name paymentDay');
+    const cards = await CreditCardModel.find({}, 'user name paymentDay cutoffDay exchangeRate');
     let sent = 0;
 
     for (const card of cards) {
-        let body = null;
-        if (getNextPaymentDate(card.paymentDay, now) === today) {
-            body = `Hoy vence el pago de tu tarjeta "${card.name}". ¡Evitá recargos!`;
-        } else if (getNextPaymentDate(card.paymentDay, inThreeDaysDate) === inThreeDays) {
-            body = `El pago de tu tarjeta "${card.name}" vence en 3 días.`;
-        }
-        if (!body) continue;
+        const dueToday = getNextPaymentDate(card.paymentDay, now) === today;
+        const dueSoon = !dueToday && getNextPaymentDate(card.paymentDay, inThreeDaysDate) === inThreeDays;
+        if (!dueToday && !dueSoon) continue;
+
+        const [transactions, installments] = await Promise.all([
+            TransactionModel.find({ card: card._id, isPaid: false }),
+            InstallmentModel.find({ card: card._id }),
+        ]);
+        const statement = statementSummary(card, transactions, installments, now);
+        if (statement.amountGTQ <= 0) continue;
+
+        const amount = formatQ(statement.amountGTQ);
+        const body = dueToday
+            ? `Hoy vence el pago de tu tarjeta "${card.name}": ${amount}. ¡Evitá recargos!`
+            : `El pago de tu tarjeta "${card.name}" vence en 3 días: ${amount}.`;
 
         sent += await notifications.sendToUser(card.user, {
             title: 'Recordatorio de pago',
