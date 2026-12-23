@@ -240,3 +240,4 @@ Pasos que **solo el dueño** puede hacer están marcados con 👤.
 - **2026-12-21** — Inicio: "Te falta pagar" muestra todo el mes agrupado por quincena (lo de la primera sale como atrasado desde el 16), con alto máximo y scroll propio.
 - **2026-12-22** — Historial: `GET /movements/monthly` (6 meses) y filtro `owed=1`; fechas guardadas sin hora cuentan en su día (antes caían un día antes). Web: Movimientos con flechas por semana/quincena/mes, gráfica "Gastado por mes", sin tope de 200 y filtro "Por pagar" de cualquier mes; Inicio arrastra lo no pagado de presupuestos pasados como atrasado.
 - **2026-12-22** — Tarjetas (lista y detalle): "Total a pagar" = todo lo que se debe hoy (próxima fecha + después del corte), sin las cuotas futuras.
+- **2026-12-22** — "Ya la pagué completa": `POST /credit-cards/:id/pay-all` marca consumos pendientes y cuotas ya cobradas; recibe el total que vio el usuario y no marca nada si cambió (409).

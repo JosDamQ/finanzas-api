@@ -18,6 +18,7 @@ router.get('/:id', controller.getCardById);
 router.patch('/:id', validateBody(schemas.updateCard), controller.updateCard);
 router.put('/:id', validateBody(schemas.updateCard), controller.updateCard);
 router.delete('/:id', controller.deleteCard);
+router.post('/:id/pay-all', validateBody(schemas.payAll), controller.payAll);
 
 // Transacciones
 router.post('/:id/transactions', validateBody(schemas.addTransaction), controller.addTransaction);

@@ -38,6 +38,9 @@ exports.updateTransaction = asyncHandler(async (req, res) => {
 exports.payTransaction = asyncHandler(async (req, res) => {
     send(res, 200, 'Transacción marcada como pagada.', await service.payTransaction(req.params.transactionId, uid(req)));
 });
+exports.payAll = asyncHandler(async (req, res) => {
+    send(res, 200, 'Tarjeta pagada completa.', await service.payAll(req.params.id, uid(req), req.body));
+});
 exports.deleteTransaction = asyncHandler(async (req, res) => {
     await service.deleteTransaction(req.params.transactionId, uid(req));
     send(res, 200, 'Transacción eliminada.');

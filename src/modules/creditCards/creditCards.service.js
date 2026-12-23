@@ -199,6 +199,45 @@ exports.deleteTransaction = async (transactionId, userId) => {
     if (!transaction) throw new AppError(404, TRANSACTION_NOT_FOUND);
 };
 
+/**
+ * Pagó la tarjeta completa: marca todos los consumos pendientes y las cuotas ya cobradas.
+ * Las cuotas de los próximos meses no se tocan. `total` es lo que el usuario vio al confirmar:
+ * si cambió (entró otra compra), no marca nada. Eso también evita pagar doble.
+ */
+exports.payAll = async (cardId, userId, { total }) => {
+    const card = await findOwnedCard(cardId, userId);
+    const { transactions, installments } = await loadDebts(cardId);
+    const { totalDebtGTQ } = summarizeCard(card, transactions, installments);
+    if (Math.abs(totalDebtGTQ - total) > 0.005) {
+        throw new AppError(409, `El total de la tarjeta cambió: ahora es ${formatQ(totalDebtGTQ)}. Revisalo y confirmá de nuevo.`);
+    }
+    if (totalDebtGTQ <= 0) throw new AppError(400, 'Esta tarjeta no tiene nada por pagar.');
+
+    const now = new Date();
+    const due = installments
+        .map((i) => ({ plan: i, paid: i.paidInstallments || 0, pending: installmentStatus(i, card.cutoffDay, now).pending }))
+        .filter((d) => d.pending > 0);
+
+    await Promise.all([
+        // Solo los que entraron en el total, no uno que llegue en este momento.
+        TransactionModel.updateMany({ _id: { $in: transactions.map((t) => t._id) }, user: userId }, { isPaid: true }),
+        ...due.map(({ plan, paid, pending }) =>
+            InstallmentModel.updateOne(
+                { _id: plan._id, user: userId, paidInstallments: paid },
+                {
+                    $set: { paidInstallments: paid + pending, lastPaymentDate: now },
+                    $push: {
+                        payments: {
+                            $each: Array.from({ length: pending }, (_, n) => ({ number: paid + n + 1, date: now, amount: plan.amountPerInstallment })),
+                        },
+                    },
+                }
+            )
+        ),
+    ]);
+    return { transactions: transactions.length, installments: due.reduce((a, d) => a + d.pending, 0), paidGTQ: totalDebtGTQ };
+};
+
 // ---------- Cuotas ----------
 
 function assertInstallmentConsistency({ totalInstallments, paidInstallments }) {

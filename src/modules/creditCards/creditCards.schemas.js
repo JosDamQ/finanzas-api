@@ -121,3 +121,11 @@ exports.updateInstallment = {
     minProperties: 1,
     additionalProperties: false,
 };
+
+exports.payAll = {
+    type: 'object',
+    properties: { total: { type: 'number', errorMessage: 'El total no es válido' } },
+    required: ['total'],
+    errorMessage: { required: { total: 'Falta el total a pagar' } },
+    additionalProperties: false,
+};

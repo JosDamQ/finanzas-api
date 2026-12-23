@@ -384,6 +384,43 @@ test('flujo Fase 2 completo', async (t) => {
         assert.ok(cash._id && usd._id);
     });
 
+    await t.test('pagar la tarjeta completa', async () => {
+        const agent = request.agent(app);
+        await agent.post('/api/v1/users/register').send({ name: 'Todo', birthdate: '2004-01-01', phone: 55551515, email: 'todo@correo.com', password: 'clave-segura' });
+        const mk = async (name) => (await agent.post('/api/v1/credit-cards').send({ name, limitGTQ: 5000, cutoffDay: 6, paymentDay: 1, exchangeRate: 8 })).body.data._id;
+        const [visa, other] = [await mk('Visa'), await mk('Otra')];
+        const buy = (c, amount, extra = {}) => agent.post('/api/v1/movements').send({ amount, description: `Compra ${amount}`, category: 'otros', card: c, ...extra });
+        await buy(visa, 300);
+        await buy(visa, 10, { currency: 'USD' });
+        await buy(visa, 50, { type: 'income' }); // reembolso
+        await buy(other, 70);
+        await agent.post(`/api/v1/credit-cards/${visa}/installments`).send({ description: 'Tele', totalAmount: 1200, currency: 'GTQ', totalInstallments: 12 });
+        const get = async (c) => (await agent.get(`/api/v1/credit-cards/${c}`)).body.data;
+
+        assert.equal((await get(visa)).card.totalDebtGTQ, 430); // 300 + 80 − 50 + cuota 100
+        let res = await agent.post(`/api/v1/credit-cards/${visa}/pay-all`).send({ total: 400 });
+        assert.equal(res.status, 409);
+        assert.equal((await get(visa)).card.totalDebtGTQ, 430, 'si el total no coincide no marca nada');
+        assert.equal((await agent.post(`/api/v1/credit-cards/${visa}/pay-all`).send({})).status, 400);
+
+        res = await agent.post(`/api/v1/credit-cards/${visa}/pay-all`).send({ total: 430 });
+        assert.equal(res.status, 200, res.body.message);
+        assert.deepEqual(res.body.data, { transactions: 3, installments: 1, paidGTQ: 430 });
+        const after = await get(visa);
+        assert.equal(after.card.totalDebtGTQ, 0);
+        assert.equal(after.card.availableGTQ, 5000);
+        assert.ok(after.transactions.every((x) => x.isPaid));
+        assert.equal(after.installments[0].paidInstallments, 1);
+        assert.deepEqual(after.installments[0].payments.map((x) => [x.number, x.amount]), [[1, 100]]);
+        assert.equal(after.installments[0].remainingAmount, 1100, 'las cuotas futuras siguen');
+
+        // Repetir no paga doble, y las demás tarjetas y usuarios no se tocan
+        assert.equal((await agent.post(`/api/v1/credit-cards/${visa}/pay-all`).send({ total: 430 })).status, 409);
+        assert.equal((await agent.post(`/api/v1/credit-cards/${visa}/pay-all`).send({ total: 0 })).status, 400);
+        assert.equal((await get(other)).card.totalDebtGTQ, 70);
+        assert.equal((await agent.post(`/api/v1/credit-cards/${card._id}/pay-all`).send({ total: 1 })).status, 404);
+    });
+
     await t.test('la ruta vieja de transacciones de tarjeta sigue funcionando', async () => {
         const res = await agent.post(`/api/v1/credit-cards/${card._id}/transactions`).send({ description: 'Tele', amount: 100, currency: 'GTQ' });
         assert.equal(res.status, 201, res.body.message);
