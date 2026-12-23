@@ -187,56 +187,68 @@ function cutoffForPayment(cutoffDay, paymentISO) {
 }
 
 /**
- * Lo que toca pagar en la próxima fecha de pago (como el estado de cuenta del banco):
+ * Qué entra en la próxima fecha de pago (como el estado de cuenta del banco):
  * gastos sin pagar hasta el corte de ese pago + cuotas que ese corte ya cobró.
  * Lo comprado después del corte va para el pago siguiente.
  * @param transactions  transacciones NO pagadas de la tarjeta (con `date`)
  */
-function statementSummary(card, transactions, installments, now = new Date()) {
-    const rate = card.exchangeRate;
+function statementItems(card, transactions, installments, now = new Date()) {
     const dueDate = getNextPaymentDate(card.paymentDay, now);
     const cut = cutoffForPayment(card.cutoffDay, dueDate);
     const cutN = dayNumber(cut);
     const closed = cutN < dayNumber(localDay(now));
-
-    let txAmount = 0;
-    let txCount = 0;
-    for (const t of transactions) {
-        if (t.isPaid) continue;
-        if (dayNumber(calendarDay(t.date || now)) > cutN) continue;
-        const sign = t.type === 'income' ? -1 : 1;
-        txAmount += sign * toGTQ(t.amount, t.currency, rate);
-        txCount++;
-    }
-
-    // Cuotas: las que cobró el corte (contando el corte mismo) menos las pagadas.
     const dayAfterCut = new Date(Date.UTC(cut.y, cut.m, cut.d + 1, 12));
-    let instAmount = 0;
-    let instCount = 0;
-    for (const i of installments) {
-        const total = i.totalInstallments || 0;
-        const paid = Math.min(i.paidInstallments || 0, total);
-        if (paid >= total) continue;
-        const billed = Math.min(total, cutoffsPassedSince(card.cutoffDay, i.startDate || now, dayAfterCut));
-        const due = Math.max(0, billed - paid);
-        if (!due) continue;
-        instAmount += toGTQ(due * (i.amountPerInstallment || 0), i.currency, rate);
-        instCount += due;
-    }
 
-    const [ny, nm, nd] = dueDate.split('-').map(Number);
-    const followingDue = getNextPaymentDate(card.paymentDay, new Date(Date.UTC(ny, nm - 1, nd + 1, 12)));
+    const dueInstallments = [];
+    for (const plan of installments) {
+        const total = plan.totalInstallments || 0;
+        const paid = Math.min(plan.paidInstallments || 0, total);
+        // Si el corte aún no cierra, solo lo ya cobrado hasta hoy: así nunca pasa del total de la tarjeta.
+        const count = closed
+            ? Math.max(0, Math.min(total, cutoffsPassedSince(card.cutoffDay, plan.startDate || now, dayAfterCut)) - paid)
+            : installmentStatus(plan, card.cutoffDay, now).pending;
+        if (count > 0) dueInstallments.push({ plan, count });
+    }
     return {
         dueDate,
-        cutoffDate: toISODate(cut),
+        cut,
         closed,
+        transactions: transactions.filter((t) => !t.isPaid && dayNumber(calendarDay(t.date || now)) <= cutN),
+        installments: dueInstallments,
+    };
+}
+
+function statementSummary(card, transactions, installments, now = new Date()) {
+    const rate = card.exchangeRate;
+    const items = statementItems(card, transactions, installments, now);
+    const txAmount = items.transactions.reduce((a, t) => a + (t.type === 'income' ? -1 : 1) * toGTQ(t.amount, t.currency, rate), 0);
+    const instAmount = items.installments.reduce((a, { plan, count }) => a + toGTQ(count * (plan.amountPerInstallment || 0), plan.currency, rate), 0);
+
+    const [ny, nm, nd] = items.dueDate.split('-').map(Number);
+    return {
+        dueDate: items.dueDate,
+        cutoffDate: toISODate(items.cut),
+        closed: items.closed,
         amountGTQ: round2(Math.max(0, txAmount + instAmount)),
         transactionsGTQ: round2(txAmount),
-        transactionsCount: txCount,
+        transactionsCount: items.transactions.length,
         installmentsGTQ: round2(instAmount),
-        installmentsCount: instCount,
-        nextDueDate: followingDue,
+        installmentsCount: items.installments.reduce((a, i) => a + i.count, 0),
+        nextDueDate: getNextPaymentDate(card.paymentDay, new Date(Date.UTC(ny, nm - 1, nd + 1, 12))),
     };
+}
+
+/** Fecha de pago de cada cuota: la primera después del corte que la cobra. Devuelve ['AAAA-MM-DD', …]. */
+function installmentDueDates(installment, card) {
+    const start = calendarDay(installment.startDate || new Date());
+    const dates = [];
+    for (let i = 0; dates.length < (installment.totalInstallments || 0); i++) {
+        const cut = dayInMonth(start.y, start.m + i, card.cutoffDay);
+        if (dayNumber(cut) < dayNumber(start)) continue;
+        const next = fromDayNumber(dayNumber(cut) + 1);
+        dates.push(getNextPaymentDate(card.paymentDay, new Date(Date.UTC(next.y, next.m, next.d, 12))));
+    }
+    return dates;
 }
 
 /** Nivel de alerta según el uso del límite normal: 0, 50 o 90. */
@@ -252,6 +264,8 @@ module.exports = {
     summarizeCard,
     summarizeCardWithStatement,
     statementSummary,
+    statementItems,
+    installmentDueDates,
     alertLevel,
     toGTQ,
     round2,

@@ -124,7 +124,10 @@ exports.updateInstallment = {
 
 exports.payAll = {
     type: 'object',
-    properties: { total: { type: 'number', errorMessage: 'El total no es válido' } },
+    properties: {
+        total: { type: 'number', errorMessage: 'El total no es válido' },
+        scope: { type: 'string', enum: ['all', 'statement'] },
+    },
     required: ['total'],
     errorMessage: { required: { total: 'Falta el total a pagar' } },
     additionalProperties: false,

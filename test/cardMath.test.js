@@ -161,3 +161,23 @@ test('estado de cuenta: corte 6 y pago 1 del mes siguiente, con cuotas', () => {
     assert.equal(s.nextAmountGTQ, 1435.33); // medicina + licuadora: para el pago del 1 de febrero
     assert.equal(s.nextDueDate, '2027-02-01');
 });
+
+test('fecha de pago de cada cuota', () => {
+    const plan = (startDate, totalInstallments) => ({ startDate: new Date(startDate), totalInstallments });
+    // Corte 6, pago 1 del mes siguiente (cruza de año)
+    assert.deepEqual(m.installmentDueDates(plan('2026-11-01', 3), { cutoffDay: 6, paymentDay: 1 }), ['2026-12-01', '2027-01-01', '2027-02-01']);
+    // Comprada después del corte: la primera cae un mes después
+    assert.deepEqual(m.installmentDueDates(plan('2026-11-07', 2), { cutoffDay: 6, paymentDay: 1 }), ['2027-01-01', '2027-02-01']);
+    // Corte 3, pago 26 del mismo mes
+    assert.deepEqual(m.installmentDueDates(plan('2027-01-02', 2), { cutoffDay: 3, paymentDay: 26 }), ['2027-01-26', '2027-02-26']);
+});
+
+test('estado de cuenta: con el corte abierto nunca pasa del total de la tarjeta', () => {
+    const card = { limitGTQ: 5000, exchangeRate: 8, cutoffDay: 3, paymentDay: 26 };
+    const plans = [{ totalInstallments: 6, paidInstallments: 1, amountPerInstallment: 100, totalAmount: 600, currency: 'GTQ', startDate: new Date('2026-12-01') }];
+    // Ya pasó el pago del 26 dic y el corte del 3 ene no ha cerrado: la cuota 2 todavía no se cobra
+    let s = m.summarizeCardWithStatement(card, [], plans, gt('2026-12-28'));
+    assert.deepEqual([s.totalDebtGTQ, s.statement.amountGTQ, s.statement.closed], [0, 0, false]);
+    s = m.summarizeCardWithStatement(card, [], plans, gt('2027-01-04'));
+    assert.deepEqual([s.totalDebtGTQ, s.statement.amountGTQ, s.statement.closed], [100, 100, true]);
+});

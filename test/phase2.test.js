@@ -421,6 +421,41 @@ test('flujo Fase 2 completo', async (t) => {
         assert.equal((await agent.post(`/api/v1/credit-cards/${card._id}/pay-all`).send({ total: 1 })).status, 404);
     });
 
+    await t.test('pagar solo lo de la próxima fecha, y eliminar una cuota', async () => {
+        const { getNextPaymentDate, localDay } = require('../src/modules/creditCards/cardMath');
+        const agent = request.agent(app);
+        await agent.post('/api/v1/users/register').send({ name: 'Fecha', birthdate: '2004-01-01', phone: 55551616, email: 'fecha@correo.com', password: 'clave-segura' });
+        // Corte ayer y pago más adelante, para que el corte siempre esté cerrado sin importar el día en que corra el test
+        const DAY = 86400000;
+        const iso = (ms) => { const d = localDay(new Date(ms)); return `${d.y}-${String(d.m + 1).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`; };
+        const now = Date.now();
+        const cutoffDay = localDay(new Date(now - DAY)).d;
+        const paymentDay = localDay(new Date(now + 5 * DAY)).d;
+        const visa = (await agent.post('/api/v1/credit-cards').send({ name: 'Visa', limitGTQ: 5000, cutoffDay, paymentDay })).body.data._id;
+        const get = async () => (await agent.get(`/api/v1/credit-cards/${visa}`)).body.data;
+        await agent.post('/api/v1/movements').send({ amount: 300, description: 'Antes', category: 'otros', card: visa, date: iso(now - 3 * DAY) });
+        await agent.post('/api/v1/movements').send({ amount: 80, description: 'Después', category: 'otros', card: visa, date: iso(now) });
+        const plan = (await agent.post(`/api/v1/credit-cards/${visa}/installments`).send({ description: 'Vieja', totalAmount: 600, currency: 'GTQ', totalInstallments: 6, startDate: iso(now - 3 * DAY) })).body.data;
+        const nueva = (await agent.post(`/api/v1/credit-cards/${visa}/installments`).send({ description: 'Nueva', totalAmount: 500, currency: 'GTQ', totalInstallments: 10, startDate: iso(now) })).body.data;
+        assert.equal(plan.dueDates.length, 6);
+        assert.equal(plan.dueDates[0], getNextPaymentDate(paymentDay));
+
+        const before = (await get()).card;
+        assert.deepEqual([before.statement.amountGTQ, before.totalDebtGTQ], [400, 530]);
+        assert.equal((await agent.post(`/api/v1/credit-cards/${visa}/pay-all`).send({ total: 530, scope: 'statement' })).status, 409);
+        let res = await agent.post(`/api/v1/credit-cards/${visa}/pay-all`).send({ total: 400, scope: 'statement' });
+        assert.equal(res.status, 200, res.body.message);
+        assert.deepEqual(res.body.data, { transactions: 1, installments: 1, paidGTQ: 400 });
+        const after = await get();
+        assert.deepEqual([after.card.statement.amountGTQ, after.card.totalDebtGTQ], [0, 130], 'lo de después del corte sigue pendiente');
+        assert.deepEqual(after.transactions.filter((x) => !x.isPaid).map((x) => x.description), ['Después']);
+        assert.equal((await agent.post(`/api/v1/credit-cards/${visa}/pay-all`).send({ total: 0, scope: 'statement' })).status, 400);
+
+        res = await agent.delete(`/api/v1/credit-cards/installments/${nueva._id}`);
+        assert.equal(res.status, 200);
+        assert.equal((await get()).card.totalDebtGTQ, 80);
+    });
+
     await t.test('la ruta vieja de transacciones de tarjeta sigue funcionando', async () => {
         const res = await agent.post(`/api/v1/credit-cards/${card._id}/transactions`).send({ description: 'Tele', amount: 100, currency: 'GTQ' });
         assert.equal(res.status, 201, res.body.message);

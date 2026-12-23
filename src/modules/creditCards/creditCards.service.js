@@ -5,7 +5,7 @@ const TransactionModel = require('./models/transaction.model');
 const InstallmentModel = require('./models/installment.model');
 const notifications = require('../notifications/notifications.service');
 const { AppError } = require('../../utils/http');
-const { summarizeCard, summarizeCardWithStatement, installmentStatus, alertLevel, getCurrentCycle, toGTQ, round2 } = require('./cardMath');
+const { summarizeCard, summarizeCardWithStatement, statementItems, installmentDueDates, installmentStatus, alertLevel, getCurrentCycle, toGTQ, round2 } = require('./cardMath');
 
 const DEFAULT_EXCHANGE_RATE = 8;
 const CARD_NOT_FOUND = 'No se encontró la tarjeta.';
@@ -40,6 +40,7 @@ function withInstallmentStatus(installment, card) {
         ...installment.toObject({ virtuals: true }),
         pendingInstallments: status.pending,
         remainingAmount: round2(status.remaining),
+        dueDates: installmentDueDates(installment, card),
     };
 }
 
@@ -200,23 +201,34 @@ exports.deleteTransaction = async (transactionId, userId) => {
 };
 
 /**
- * Pagó la tarjeta completa: marca todos los consumos pendientes y las cuotas ya cobradas.
+ * Marca de una vez lo que se debe en la tarjeta:
+ * - `scope: 'all'`: todos los consumos pendientes y las cuotas ya cobradas.
+ * - `scope: 'statement'`: solo lo de la próxima fecha de pago.
  * Las cuotas de los próximos meses no se tocan. `total` es lo que el usuario vio al confirmar:
  * si cambió (entró otra compra), no marca nada. Eso también evita pagar doble.
  */
-exports.payAll = async (cardId, userId, { total }) => {
+exports.payAll = async (cardId, userId, { total, scope = 'all' }) => {
     const card = await findOwnedCard(cardId, userId);
-    const { transactions, installments } = await loadDebts(cardId);
-    const { totalDebtGTQ } = summarizeCard(card, transactions, installments);
-    if (Math.abs(totalDebtGTQ - total) > 0.005) {
-        throw new AppError(409, `El total de la tarjeta cambió: ahora es ${formatQ(totalDebtGTQ)}. Revisalo y confirmá de nuevo.`);
-    }
-    if (totalDebtGTQ <= 0) throw new AppError(400, 'Esta tarjeta no tiene nada por pagar.');
-
+    const debts = await loadDebts(cardId);
     const now = new Date();
-    const due = installments
-        .map((i) => ({ plan: i, paid: i.paidInstallments || 0, pending: installmentStatus(i, card.cutoffDay, now).pending }))
-        .filter((d) => d.pending > 0);
+    const summary = summarizeCardWithStatement(card, debts.transactions, debts.installments, now);
+    const amount = scope === 'statement' ? summary.statement.amountGTQ : summary.totalDebtGTQ;
+    if (Math.abs(amount - total) > 0.005) {
+        throw new AppError(409, `El total cambió: ahora es ${formatQ(amount)}. Revisalo y confirmá de nuevo.`);
+    }
+    if (amount <= 0) throw new AppError(400, 'No hay nada por pagar.');
+
+    const items =
+        scope === 'statement'
+            ? statementItems(card, debts.transactions, debts.installments, now)
+            : {
+                  transactions: debts.transactions,
+                  installments: debts.installments.map((plan) => ({ plan, count: installmentStatus(plan, card.cutoffDay, now).pending })),
+              };
+    const { transactions } = items;
+    const due = items.installments
+        .filter((i) => i.count > 0)
+        .map(({ plan, count }) => ({ plan, paid: plan.paidInstallments || 0, pending: count }));
 
     await Promise.all([
         // Solo los que entraron en el total, no uno que llegue en este momento.
@@ -235,7 +247,7 @@ exports.payAll = async (cardId, userId, { total }) => {
             )
         ),
     ]);
-    return { transactions: transactions.length, installments: due.reduce((a, d) => a + d.pending, 0), paidGTQ: totalDebtGTQ };
+    return { transactions: transactions.length, installments: due.reduce((a, d) => a + d.pending, 0), paidGTQ: amount };
 };
 
 // ---------- Cuotas ----------
