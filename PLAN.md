@@ -243,3 +243,4 @@ Pasos que **solo el dueño** puede hacer están marcados con 👤.
 - **2026-12-22** — "Ya la pagué completa": `POST /credit-cards/:id/pay-all` marca consumos pendientes y cuotas ya cobradas; recibe el total que vio el usuario y no marca nada si cambió (409).
 - **2026-12-22** — Web: en Cuotas, "Deshacer último pago" (usa `/installments/:id/unpay`) y "Ver terminadas".
 - **2026-12-22** — Cuotas: desglose con la fecha de cada pago (`dueDates` y `payments`) y eliminar. "Ya pagué lo del {fecha}": `pay-all` con `scope: 'statement'`. Corregido: con el corte abierto, el estado de cuenta ya no cuenta cuotas que el banco aún no cobra.
+- **2026-12-22** — Web: editar una compra en cuotas desde su detalle (usa `PATCH /installments/:id`, conserva los pagos). La fecha de compra decide en qué pago cae la primera cuota.

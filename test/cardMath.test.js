@@ -181,3 +181,14 @@ test('estado de cuenta: con el corte abierto nunca pasa del total de la tarjeta'
     s = m.summarizeCardWithStatement(card, [], plans, gt('2027-01-04'));
     assert.deepEqual([s.totalDebtGTQ, s.statement.amountGTQ, s.statement.closed], [100, 100, true]);
 });
+
+test('corregir la fecha de compra de una cuota la mueve de pago sin cambiar el total (licuadora)', () => {
+    const card = { limitGTQ: 4800, exchangeRate: 8, cutoffDay: 6, paymentDay: 1 };
+    const plan = (day) => ({ totalInstallments: 10, paidInstallments: 0, amountPerInstallment: 139.7, totalAmount: 1397, currency: 'GTQ', startDate: new Date(day) });
+    const at = (day) => {
+        const s = m.summarizeCardWithStatement(card, [], [plan(day)], gt('2026-12-22'));
+        return [m.installmentDueDates(plan(day), card)[0], s.statement.amountGTQ, s.statement.nextAmountGTQ, s.totalDebtGTQ];
+    };
+    assert.deepEqual(at('2026-12-14'), ['2027-02-01', 0, 139.7, 139.7]);
+    assert.deepEqual(at('2026-12-06'), ['2027-01-01', 139.7, 0, 139.7]);
+});
