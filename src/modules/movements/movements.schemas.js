@@ -41,8 +41,14 @@ exports.listQuery = {
         card: { type: 'string', pattern: '^[a-fA-F0-9]{24}$' },
         status: { type: 'string', enum: ['confirmed', 'review'] },
         type: { type: 'string', enum: ['expense', 'income'] },
+        owed: { type: 'string', enum: ['1'] },
         q: { type: 'string', maxLength: 60 },
         page: { type: 'string', pattern: '^\\d+$' },
         limit: { type: 'string', pattern: '^\\d+$' },
     },
+};
+
+exports.monthlyQuery = {
+    type: 'object',
+    properties: { to: { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$', errorMessage: 'El mes no es válido' } },
 };

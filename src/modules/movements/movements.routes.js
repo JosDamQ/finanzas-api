@@ -19,6 +19,12 @@ router.get(
     '/review-count',
     asyncHandler(async (req, res) => send(res, 200, 'Por revisar.', { count: await service.reviewCount(req.user.id) }))
 );
+// Gastos e ingresos de 6 meses, terminando en `to` (AAAA-MM; por defecto, el mes actual).
+router.get(
+    '/monthly',
+    validateQuery(schemas.monthlyQuery),
+    asyncHandler(async (req, res) => send(res, 200, 'Totales por mes.', await service.monthly(req.user.id, req.query.to)))
+);
 router.post(
     '/',
     validateBody(schemas.create),

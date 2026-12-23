@@ -348,6 +348,42 @@ test('flujo Fase 2 completo', async (t) => {
         assert.equal(res.body.data.sections[0].lines[1].spent, 0, 'se borró el movimiento del pago');
     });
 
+    await t.test('historial: totales por mes, por pagar y fechas guardadas sin hora', async () => {
+        const Transaction = require('../src/modules/creditCards/models/transaction.model');
+        const agent = request.agent(app);
+        await agent.post('/api/v1/users/register').send({ name: 'Mes', birthdate: '2004-01-01', phone: 55551414, email: 'mes@correo.com', password: 'clave-segura' });
+        const card = (await agent.post('/api/v1/credit-cards').send({ name: 'Visa', limitGTQ: 5000, cutoffDay: 15, paymentDay: 5, exchangeRate: 7.5 })).body.data;
+        const add = async (body) => (await agent.post('/api/v1/movements').send({ category: 'otros', ...body })).body.data;
+        const cash = await add({ amount: 100, description: 'Efectivo', paymentMethod: 'cash', date: '2026-11-30' });
+        const usd = await add({ amount: 10, currency: 'USD', description: 'Dólares', card: card._id, date: '2026-12-31' });
+        await add({ amount: 900, type: 'income', description: 'Salario', paymentMethod: 'debit', date: '2026-12-15' });
+        await add({ amount: 77, description: 'Muy viejo', paymentMethod: 'cash', date: '2026-06-30' });
+        // Como las guardaba la app vieja: medianoche UTC y sin forma de pago
+        const old = await Transaction.collection.insertOne({ user: new (require('mongoose').Types.ObjectId)(card.user), card: new (require('mongoose').Types.ObjectId)(card._id), description: 'Vieja', amount: 50, currency: 'GTQ', type: 'expense', isPaid: false, date: new Date('2026-12-01T00:00:00Z') });
+
+        let res = await agent.get('/api/v1/movements/monthly?to=2026-12');
+        assert.equal(res.status, 200, res.body.message);
+        assert.deepEqual(res.body.data.map((x) => x.month), ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']);
+        assert.deepEqual(res.body.data.slice(4), [
+            { month: '2026-11', expenses: 100, incomes: 0 },
+            { month: '2026-12', expenses: 125, incomes: 900 },
+        ]);
+        assert.equal(res.body.data[0].expenses, 0);
+        assert.equal((await agent.get('/api/v1/movements/monthly?to=2026-13')).status, 400);
+
+        // La lista por mes cuadra con los totales
+        const names = async (qs) => (await agent.get(`/api/v1/movements?${qs}`)).body.data.items.map((x) => x.description).sort();
+        assert.deepEqual(await names('from=2026-11-01&to=2026-11-30'), ['Efectivo']);
+        assert.deepEqual(await names('from=2026-12-01&to=2026-12-31'), ['Dólares', 'Salario', 'Vieja']);
+        assert.deepEqual(await names('from=2026-12-01&to=2026-12-31&q=vie'), ['Vieja']);
+
+        // Por pagar: solo tarjeta sin pagar, de cualquier mes
+        assert.deepEqual(await names('owed=1'), ['Dólares', 'Vieja']);
+        await agent.post(`/api/v1/credit-cards/transactions/${old.insertedId}/pay`);
+        assert.deepEqual(await names('owed=1'), ['Dólares']);
+        assert.ok(cash._id && usd._id);
+    });
+
     await t.test('la ruta vieja de transacciones de tarjeta sigue funcionando', async () => {
         const res = await agent.post(`/api/v1/credit-cards/${card._id}/transactions`).send({ description: 'Tele', amount: 100, currency: 'GTQ' });
         assert.equal(res.status, 201, res.body.message);

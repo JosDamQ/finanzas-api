@@ -244,6 +244,7 @@ const alertLevel = (usageRatio) => (usageRatio >= 0.9 ? 90 : usageRatio >= 0.5 ?
 
 module.exports = {
     localDay,
+    calendarDay,
     getCurrentCycle,
     getNextPaymentDate,
     cutoffsPassedSince,
